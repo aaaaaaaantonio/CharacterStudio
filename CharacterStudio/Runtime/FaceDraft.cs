@@ -30,6 +30,8 @@ namespace CharacterStudio
         public void Reset() => Value = Original;
     }
 
+    public enum ToneChannel { Skin, Hair, Eyes }
+
     public sealed class FaceProfile
     {
         public sealed class Trait
@@ -48,6 +50,13 @@ namespace CharacterStudio
             }
         }
 
+        public const int ToneCount = 7;
+        private const int HistoryLimit = 64;
+        private readonly int[] _tones = new int[3], _acceptedTones = new int[3];
+        private readonly List<Snapshot> _past = new(), _future = new();
+        private Snapshot? _before;
+        public bool CanUndo => _past.Count > 0;
+        public bool CanRedo => _future.Count > 0;
         public IReadOnlyList<Trait> Traits { get; }
 
         public FaceProfile(IReadOnlyDictionary<string, float> values)
@@ -61,7 +70,6 @@ namespace CharacterStudio
 
             // Дельты от исходного лица. Сужаем диапазон у костей с большим ходом.
             Add(0, "headWidth", "Ширина лица");
-            Add(0, "foreheadSize", "Высота лба");
             Add(0, "jawsSize", "Ширина челюсти");
             Add(0, "jawsPosition", "Положение челюсти");
             Add(0, "mandibleSize", "Размер челюсти", .16f);
@@ -71,23 +79,130 @@ namespace CharacterStudio
             Add(2, "cheekWidth", "Ширина скул");
             Add(2, "cheekPronounced", "Выступ скул", .17f);
             Add(2, "cheekSize", "Объём скул", .14f);
+            // В Human 3.0 cheekPosition и cheekWidth дублируют одну ось. Высоту задаём отдельно.
+            if (values.ContainsKey("cheekPosition"))
+                traits.Add(new Trait(2, "cheekHeight", "Высота скул", new FaceDraft(.5f, .5f)));
+            Add(2, "lowCheekPosition", "Высота щёк", .14f);
             Add(2, "lowCheekPronounced", "Полнота щёк", .11f);
             Add(3, "eyeSize", "Размер глаз", .17f);
             Add(3, "eyeSpacing", "Расстояние между глазами");
             Add(3, "eyeRotation", "Наклон глаз", .16f);
+            Add(3, "EyePosition", "Посадка глаз", .14f);
             Add(3, "BrowPosition", "Высота бровей", .20f);
             Add(4, "noseSize", "Размер носа", .17f);
             Add(4, "noseWidth", "Ширина носа");
             Add(4, "nosePronounced", "Выступ носа");
             Add(4, "noseCurve", "Изгиб спинки", .14f);
             Add(4, "noseInclination", "Наклон кончика", .16f);
+            Add(4, "nosePosition", "Высота носа", .15f);
             Add(5, "mouthSize", "Ширина рта");
             Add(5, "lipsSize", "Полнота губ", .20f);
+            Add(6, "foreheadSize", "Выступ надбровья");
+            Add(6, "foreheadPosition", "Высота надбровья", .18f);
+            Add(7, "earsSize", "Размер ушей", .19f);
+            Add(7, "earsPosition", "Высота ушей", .17f);
+            Add(7, "earsRotation", "Разворот ушей", .16f);
+            Add(7, "earsPitch", "Наклон ушей", .16f);
+            Add(7, "earsYaw", "Оттопыренность", .16f);
             Traits = traits;
         }
 
-        public void Commit() { foreach (var t in Traits) t.Draft.Commit(); }
-        public void Cancel() { foreach (var t in Traits) t.Draft.Cancel(); }
-        public void Reset() { foreach (var t in Traits) t.Draft.Reset(); }
+        // Снимок создаётся на границе жеста. Мимика и положение камеры в него не входят.
+        private sealed class Snapshot
+        {
+            private readonly float[] _shape;
+            private readonly int[] _colors;
+
+            public Snapshot(FaceProfile profile)
+            {
+                _shape = new float[profile.Traits.Count];
+                for (int i = 0; i < _shape.Length; i++) _shape[i] = profile.Traits[i].Draft.Value;
+                _colors = (int[])profile._tones.Clone();
+            }
+
+            public bool Matches(FaceProfile profile)
+            {
+                for (int i = 0; i < _shape.Length; i++)
+                    if (_shape[i] != profile.Traits[i].Draft.Value) return false;
+                for (int i = 0; i < _colors.Length; i++)
+                    if (_colors[i] != profile._tones[i]) return false;
+                return true;
+            }
+
+            public void Restore(FaceProfile profile)
+            {
+                for (int i = 0; i < _shape.Length; i++) profile.Traits[i].Draft.Value = _shape[i];
+                _colors.CopyTo(profile._tones, 0);
+            }
+        }
+
+        public void BeginEdit() => _before ??= new Snapshot(this);
+
+        public void EndEdit()
+        {
+            var step = _before;
+            _before = null;
+            if (step == null || step.Matches(this)) return;
+            if (_past.Count == HistoryLimit) _past.RemoveAt(0);
+            _past.Add(step);
+            _future.Clear();
+        }
+
+        private bool Move(List<Snapshot> source, List<Snapshot> destination)
+        {
+            EndEdit();
+            if (source.Count == 0) return false;
+            destination.Add(new Snapshot(this));
+            int last = source.Count - 1;
+            source[last].Restore(this);
+            source.RemoveAt(last);
+            return true;
+        }
+
+        public bool Undo() => Move(_past, _future);
+        public bool Redo() => Move(_future, _past);
+        public int Tone(ToneChannel channel) => _tones[(int)channel];
+
+        // Ноль возвращает материал исходного образа.
+        public void SetTone(ToneChannel channel, int index)
+        {
+            if ((uint)index > ToneCount) throw new ArgumentOutOfRangeException(nameof(index));
+            if ((uint)channel >= _tones.Length) throw new ArgumentOutOfRangeException(nameof(channel));
+            EndEdit();
+            if (Tone(channel) == index) return;
+            BeginEdit();
+            _tones[(int)channel] = index;
+            EndEdit();
+        }
+
+        private void ForgetHistory()
+        {
+            _before = null;
+            _past.Clear();
+            _future.Clear();
+        }
+
+        public void Commit()
+        {
+            foreach (var t in Traits) t.Draft.Commit();
+            _tones.CopyTo(_acceptedTones, 0);
+            ForgetHistory();
+        }
+
+        public void Cancel()
+        {
+            foreach (var t in Traits) t.Draft.Cancel();
+            _acceptedTones.CopyTo(_tones, 0);
+            ForgetHistory();
+        }
+
+        public void Reset()
+        {
+            EndEdit();
+            BeginEdit();
+            foreach (var t in Traits) t.Draft.Reset();
+            Array.Clear(_tones, 0, _tones.Length);
+            EndEdit();
+        }
     }
 }

@@ -32,4 +32,44 @@ foreach ($invalid in @([float]::NaN, [float]::NegativeInfinity, -0.01, 1.01)) {
     catch [System.ArgumentOutOfRangeException] { $rejected=$true }
     if (!$rejected) { throw 'invalid source' }
 }
+$face.BeginEdit()
+$eye.Value=0.59
+$eye.Value=0.63
+$eye.Value=0.68
+$face.EndEdit()
+if (!$face.CanUndo -or !$face.Undo() -or $face.CanUndo -or $eye.Value -ne [float]0.58) { throw 'gesture undo' }
+$face.BeginEdit()
+$face.EndEdit()
+if (!$face.CanRedo -or !$face.Redo() -or $eye.Value -ne [float]0.68) { throw 'no-op lost redo' }
+$face.SetTone('Eyes',3)
+$face.SetTone('Hair',2)
+$face.SetTone('Skin',4)
+$face.SetTone('Skin',4)
+if (!$face.Undo() -or $face.Tone('Skin') -ne 0 -or $face.Tone('Hair') -ne 2) { throw 'swatch undo' }
+$face.SetTone('Skin',6)
+if ($face.CanRedo -or $face.Redo()) { throw 'branch kept redo' }
+$face.Reset()
+if ($eye.Value -ne $eye.Original -or $face.Tone('Eyes') -ne 0 -or $face.Tone('Hair') -ne 0) { throw 'reset all' }
+if (!$face.Undo() -or $face.Tone('Eyes') -ne 3 -or $face.Tone('Skin') -ne 6 -or $eye.Value -ne [float]0.68) { throw 'atomic reset' }
+$face.Commit()
+if ($face.CanUndo -or $face.CanRedo) { throw 'old edit session' }
+$other=[CharacterStudio.FaceProfile]::new($dna)
+if ($other.Tone('Hair') -ne 0 -or $other.CanUndo) { throw 'crossed profiles' }
+$face.Reset()
+$face.Cancel()
+if ($face.Tone('Hair') -ne 2 -or $face.CanUndo -or $eye.Value -ne [float]0.68) { throw 'accepted appearance' }
+foreach ($invalid in @(-1, ([CharacterStudio.FaceProfile]::ToneCount + 1))) {
+    $rejected=$false
+    try { $face.SetTone('Hair',$invalid) }
+    catch [System.ArgumentOutOfRangeException] { $rejected=$true }
+    if (!$rejected) { throw 'invalid swatch' }
+}
+foreach ($step in 1..70) { $other.SetTone('Hair',1+($step%2)) }
+$steps=0
+while ($other.Undo()) { $steps++ }
+if ($steps -ne 64) { throw 'history bound' }
+$dna.Add('cheekWidth',0.47)
+$dna.Add('cheekPosition',0.61)
+$cheeks=[CharacterStudio.FaceProfile]::new($dna)
+if ('cheekHeight' -notin $cheeks.Traits.Id -or 'cheekPosition' -in $cheeks.Traits.Id) { throw 'duplicate cheek axis' }
 'FACE_DRAFT_OK'

@@ -19,10 +19,15 @@ namespace CharacterStudio
         public event Action? ShapeApplied;
         public Transform Root => _avatar.transform;
         private UMAPreset? _preset;
+        private float _cheekLift;
         public SkinnedMeshRenderer Skin { get; }
         public Transform Head { get; }
         public Transform Hips { get; }
         public FaceRig Rig => _rig;
+        private PortraitPalette? _palette;
+        internal PortraitPalette Palette => _palette ??= new PortraitPalette(Root);
+        internal Vector3 Landmark(string name, Vector3 fallback) =>
+            _bones.TryGetValue(name, out var bone) ? bone.position : Head.position + Root.rotation * fallback;
 
         public StudioAvatar(DynamicCharacterAvatar avatar, UMAPreset initial)
         {
@@ -71,6 +76,7 @@ namespace CharacterStudio
 
         public void Apply(UMAPreset preset, FaceProfile face, bool original)
         {
+            Palette.Apply(face, original);
             bool changed = _preset != preset;
             if (changed)
             {
@@ -80,14 +86,26 @@ namespace CharacterStudio
                 foreach (var item in _baseValues)
                     Set(item.Key, values.TryGetValue(item.Key, out float value) ? value : item.Value);
             }
+            float lift = 0;
             foreach (var trait in face.Traits)
-                changed |= Set(trait.Id, original ? trait.Draft.Original : trait.Draft.Value);
-            if (!changed) return;
+            {
+                float value = original ? trait.Draft.Original : trait.Draft.Value;
+                if (trait.Id == "cheekHeight") lift = (value - .5f) * .009f;
+                else changed |= Set(trait.Id, value);
+            }
+            if (!changed && _cheekLift == lift) return;
 
             // Все правки кадра попадают в один пересчёт. Смещения мимики в базу не входят.
             _rig.Restore();
             _avatar.ResetToTPoseAndApplyDNA();
             _avatar.NewDNAPostApply();
+            _cheekLift = lift;
+            // После пересчёта горизонтальный сдвиг уже задан UMA. Добавляем высоту в осях тела.
+            if (lift != 0)
+            {
+                _bones["LeftCheek"].position += Root.up * lift;
+                _bones["RightCheek"].position += Root.up * lift;
+            }
             _rig.Capture();
             ShapeApplied?.Invoke();
         }

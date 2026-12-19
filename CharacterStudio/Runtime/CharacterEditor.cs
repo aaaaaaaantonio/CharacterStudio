@@ -54,7 +54,7 @@ namespace CharacterStudio
         public float SpeechPosition => Speaking ? _preview.timeSamples / (float)_preview.clip.frequency : 0;
         private StudioAvatar[] _people = null!;
         private FaceProfile[] _faces = null!;
-        private Light _light = null!;
+        private Light _light = null!, _rim = null!, _fill = null!;
         private FacePanel? _panel;
         private int _accepted;
         private bool _ready, _applyPending;
@@ -91,6 +91,38 @@ namespace CharacterStudio
         public float Expression { get; private set; }
         public float Yaw { get; set; }
         public int Group { get; set; }
+        private float _zoom = 1;
+        public float Zoom
+        {
+            get => _zoom;
+            set { if (float.IsFinite(value)) _zoom = Mathf.Clamp(value, 1, PortraitFraming.MaxZoom); }
+        }
+
+        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing
+            ? PortraitFraming.Hit(Avatar, portraitCamera, screen) : -1;
+
+        public bool PickFeature(Vector2 screen, bool focus)
+        {
+            int group = FeatureAt(screen);
+            if (group < 0) return false;
+            Face.EndEdit();
+            Group = group;
+            DialoguePanel = false;
+            if (focus) Zoom = Mathf.Max(Zoom, PortraitFraming.DetailZoom);
+            return true;
+        }
+
+        private Light PortraitLight(string label, Color color, float intensity)
+        {
+            var source = new GameObject(label).AddComponent<Light>();
+            source.transform.SetParent(transform, true);
+            source.type = LightType.Point;
+            source.color = color;
+            source.range = 2.9f;
+            source.intensity = intensity;
+            source.enabled = false;
+            return source;
+        }
 
         protected virtual Vector3 Stage => transform.position;
         protected virtual bool ShowLauncher => true;
@@ -115,13 +147,9 @@ namespace CharacterStudio
             if (conversationPreset != null) SetConversation(conversationPreset);
             _people = new StudioAvatar[options.Length];
             _faces = new FaceProfile[options.Length];
-            _light = new GameObject("Portrait bounce").AddComponent<Light>();
-            _light.transform.SetParent(transform, true);
-            _light.type = LightType.Point;
-            _light.color = new Color(1f, .946f, .883f);
-            _light.range = 2.9f;
-            _light.intensity = 1.65f;
-            _light.enabled = false;
+            _light = PortraitLight("Portrait bounce", new Color(1f, .946f, .883f), 1.65f);
+            _fill = PortraitLight("Portrait fill", new Color(.84f, .92f, 1f), .33f);
+            _rim = PortraitLight("Portrait rim", new Color(1f, .88f, .72f), .69f);
             // Последний образ играет вторую роль даже при совпадающем типе тела.
             var models = new Dictionary<(string race, bool partner), StudioAvatar>();
             for (int i = 0; i < options.Length; i++)
@@ -219,6 +247,7 @@ namespace CharacterStudio
             portraitCamera.orthographic = true;
             Editing = true;
             Group = 0;
+            Zoom = 1;
             Yaw = 0;
             _previewTime = 0;
             _dialogue.Reset();
@@ -245,6 +274,8 @@ namespace CharacterStudio
         public void StartConversation()
         {
             if (!CanConverse || Conversation != null || Comparing) return;
+            Face.EndEdit();
+            _fill.enabled = _rim.enabled = false;
             var player = new ConversationPlayer(lines, _preview);
             _fromRoom = !Editing;
             Open();
@@ -288,7 +319,7 @@ namespace CharacterStudio
         }
 
         // Возвращает true, когда клавиша прерывает текущий жест мыши.
-        public bool HandleKey(EventType type, KeyCode key)
+        public bool HandleKey(EventType type, KeyCode key, bool control = false, bool shift = false)
         {
             if (Conversation != null)
             {
@@ -307,6 +338,13 @@ namespace CharacterStudio
                 return true;
             }
             if (type != EventType.KeyDown) return false;
+            if (control)
+            {
+                if (Comparing || (key != KeyCode.Z && key != KeyCode.Y)) return false;
+                if (key == KeyCode.Y || shift) Face.Redo();
+                else Face.Undo();
+                return true;
+            }
             switch (key)
             {
                 case KeyCode.T when CanConverse && !Comparing: StartConversation(); return true;
@@ -314,7 +352,8 @@ namespace CharacterStudio
                 case KeyCode.E: Yaw = Mathf.Min(105, Yaw + 12); break;
                 case KeyCode.Space: Smiling = !Smiling; break;
                 case KeyCode.M: Live = !Live; break;
-                case KeyCode.D: DialoguePanel = !DialoguePanel; return true;
+                case KeyCode.Alpha0: Zoom = 1; break;
+                case KeyCode.D: Face.EndEdit(); DialoguePanel = !DialoguePanel; return true;
                 case KeyCode.R: ToggleSpeech(); break;
                 case KeyCode.Alpha1: case KeyCode.Alpha2: case KeyCode.Alpha3: case KeyCode.Alpha4:
                     Select((int)key - (int)KeyCode.Alpha1);
@@ -326,6 +365,7 @@ namespace CharacterStudio
         public void Select(int index)
         {
             if (!_ready || Conversation != null || (uint)index >= _people.Length) return;
+            Face.EndEdit();
             if (Avatar != _people[index]) Avatar.Show(false);
             Index = index;
             _applyPending = true;
@@ -352,7 +392,7 @@ namespace CharacterStudio
             Smiling = false;
             Expression = 0;
             Editing = false;
-            _light.enabled = false;
+            _light.enabled = _fill.enabled = _rim.enabled = false;
             portraitCamera.transform.SetPositionAndRotation(_position, _rotation);
             portraitCamera.orthographicSize = _size;
             portraitCamera.orthographic = _orthographic;
@@ -395,12 +435,16 @@ namespace CharacterStudio
             if (Editing)
             {
                 var pose = Avatar.Root.rotation;
-                _light.transform.position = Avatar.Head.position + pose * new Vector3(.46f, .42f, 1.1f);
+                _fill.enabled = _rim.enabled = true;
+                var head = Avatar.Head.position;
+                _light.transform.position = head + pose * new Vector3(.52f, .43f, 1.18f);
+                _fill.transform.position = head + pose * new Vector3(-.57f, .17f, .81f);
+                _rim.transform.position = head + pose * new Vector3(-.6f, .52f, -.47f);
                 var camera = portraitCamera;
                 var rotation = Quaternion.Euler(1.5f, Yaw - 35, 0);
                 float behindPanel = FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
-                float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel)));
-                var target = Avatar.Head.position + Vector3.up * .037f + pose * Vector3.forward * .036f;
+                float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
+                var target = PortraitFraming.Center(Avatar, Group, Zoom, rotation);
                 target += rotation * Vector3.right * (behindPanel * camera.aspect * size);
                 camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * 14, rotation);
                 camera.orthographicSize = size;

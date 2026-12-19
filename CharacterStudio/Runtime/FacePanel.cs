@@ -7,7 +7,15 @@ namespace CharacterStudio
     {
         public const float Width = 390;
         public static float Scale => Mathf.Min(Screen.width / 930f, Screen.height / 728f, 1.65f);
-        private static readonly string[] Groups = { "Овал", "Подбородок", "Скулы", "Глаза", "Нос", "Губы" };
+        private static readonly string[] Groups = { "Овал", "Подбородок", "Скулы", "Глаза", "Нос", "Губы", "Лоб", "Уши", "Цвета" };
+        private static readonly string[] Channels = { "Тон кожи", "Волосы", "Глаза" };
+        private Vector2 _press;
+        private float _initialYaw, _thumbStart, _pressX;
+        private bool _grabbedThumb;
+        private int _pickedGroup = -1;
+        private Vector2 _pickedAt;
+        private bool _turning, _focus;
+        private int _hover = -1;
         private static readonly string[] Emotions = { "Покой", "Радость", "Грусть", "Злость", "Удивление", "Страх" };
         private static readonly Color Ink = new Color32(32, 49, 48, 255);
         private static readonly Color Pine = new Color32(50, 93, 85, 255);
@@ -51,7 +59,7 @@ namespace CharacterStudio
             var e = Event.current;
             if (e.type == EventType.KeyDown || e.type == EventType.KeyUp)
             {
-                if (viewer.HandleKey(e.type, e.keyCode)) GUIUtility.hotControl = 0;
+                if (viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift)) GUIUtility.hotControl = 0;
                 e.Use();
                 return;
             }
@@ -59,7 +67,11 @@ namespace CharacterStudio
             if (scale <= 0) return;
             float w = Screen.width / scale - Width, h = Screen.height / scale;
             var saved = GUI.matrix;
+            // Запоминаем координату до смены матрицы. IMGUI может пересчитать её по системному курсору.
+            var pointer = e.mousePosition;
+            bool pointing = e.isMouse || e.type == EventType.ScrollWheel;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+            if (pointing) e.mousePosition = pointer / scale;
             try
             {
                 if (viewer.Conversation != null)
@@ -73,6 +85,7 @@ namespace CharacterStudio
             finally
             {
                 GUI.matrix = saved;
+                if (pointing) e.mousePosition = pointer;
             }
         }
 
@@ -131,6 +144,13 @@ namespace CharacterStudio
             }
             else if (viewer.CanConverse && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
                 viewer.StartConversation();
+            float zoomY = viewer.CanConverse || viewer.Comparing ? 78 : 22;
+            float zoomX = w - 188;
+            Fill(new Rect(zoomX, zoomY, 166, 48), Ink, 12);
+            if (Button(new Rect(zoomX + 6, zoomY + 6, 39, 36), "–", Pine, Paper)) viewer.Zoom -= .2f;
+            if (Button(new Rect(zoomX + 47, zoomY + 6, 72, 36), Mathf.RoundToInt(viewer.Zoom * 100) + "%", Ink, Paper))
+                viewer.Zoom = 1;
+            if (Button(new Rect(zoomX + 121, zoomY + 6, 39, 36), "+", Pine, Paper)) viewer.Zoom += .2f;
             float x = w / 2 - 234, y = h - 98;
             Fill(new Rect(x, y, 468, 78), Ink, 14);
             bool front = Mathf.Abs(viewer.Yaw) < .1f;
@@ -142,23 +162,51 @@ namespace CharacterStudio
                 viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
             if (Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
                 viewer.Live ? Gold : Ink, viewer.Live ? Ink : Paper)) viewer.Live = !viewer.Live;
-            Text(new Rect(x, y + 46, 468, 26), "Q / E  Поворот      Пробел  Улыбка      M  Мимика", _hint, Paper);
+            string hint = _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
+                "Тяните для поворота    ·    Колесо меняет масштаб";
+            Text(new Rect(x, y + 46, 468, 26), hint, _hint, Paper);
 
             var stage = new Rect(0, 76, w, h - 178);
+            bool inside = stage.Contains(e.mousePosition) &&
+                !new Rect(zoomX, zoomY, 166, 48).Contains(e.mousePosition);
+            var screen = new Vector2(e.mousePosition.x * Scale, Screen.height - e.mousePosition.y * Scale);
             int id = GUIUtility.GetControlID(FocusType.Passive, stage);
-            if (e.type == EventType.MouseDown && e.button == 0 && stage.Contains(e.mousePosition))
+            _hover = inside && GUIUtility.hotControl == 0 ? viewer.FeatureAt(screen) : -1;
+            if (e.type == EventType.ScrollWheel && inside)
             {
+                viewer.Zoom -= Mathf.Clamp(e.delta.y * .05f, -.3f, .3f);
+                e.Use();
+            }
+            if (e.type == EventType.MouseDown && e.button == 0 && inside)
+            {
+                _press = e.mousePosition;
+                _initialYaw = viewer.Yaw;
+                _turning = false;
+                _focus = e.clickCount >= 2;
                 GUIUtility.hotControl = id;
                 e.Use();
             }
             if (GUIUtility.hotControl != id) return;
             if (e.type == EventType.MouseDrag)
             {
-                viewer.Yaw = Mathf.Clamp(viewer.Yaw + e.delta.x * .36f, -105, 105);
+                _turning |= (e.mousePosition - _press).sqrMagnitude > 16;
+                if (_turning) viewer.Yaw = Mathf.Clamp(_initialYaw + (e.mousePosition.x - _press.x) * .36f, -105, 105);
                 e.Use();
             }
             else if (e.type == EventType.MouseUp)
             {
+                if (!_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
+                {
+                    // Уже первый щелчок сдвигает увеличенный кадр к выбранной области.
+                    if (_focus && !viewer.Comparing && !viewer.DialoguePanel && viewer.Group == _pickedGroup &&
+                        (e.mousePosition - _pickedAt).sqrMagnitude <= 36)
+                        viewer.Zoom = Mathf.Max(viewer.Zoom, PortraitFraming.DetailZoom);
+                    else
+                    {
+                        _pickedAt = e.mousePosition;
+                        _pickedGroup = viewer.PickFeature(screen, _focus) ? viewer.Group : -1;
+                    }
+                }
                 GUIUtility.hotControl = 0;
                 e.Use();
             }
@@ -171,7 +219,15 @@ namespace CharacterStudio
             float y = Mathf.Max(0, (height - 820) * .5f);
             float bottom = height - y;
             bool dialogue = viewer.DialoguePanel;
-            Text(new Rect(x, y + 19, 330, 22), "ВНЕШНОСТЬ", _small, Pine);
+            Text(new Rect(x, y + 15, 135, 22), "ВНЕШНОСТЬ", _small, Pine);
+            bool active = GUI.enabled;
+            var back = new Rect(x + 154, y + 10, 87, 30);
+            var forward = new Rect(x + 247, y + 10, 91, 30);
+            GUI.enabled = active && !viewer.Comparing && viewer.Face.CanUndo;
+            if (Button(back, "Назад", Stone, GUI.enabled ? Pine : Muted)) viewer.Face.Undo();
+            GUI.enabled = active && !viewer.Comparing && viewer.Face.CanRedo;
+            if (Button(forward, "Вперёд", Stone, GUI.enabled ? Pine : Muted)) viewer.Face.Redo();
+            GUI.enabled = active;
             Text(new Rect(x, y + 44, 225, 40), dialogue ? "Диалог" : "Черты лица", _title, Ink);
             if (Button(new Rect(x + 218, y + 45, 120, 38), dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
                 viewer.DialoguePanel = !dialogue;
@@ -180,8 +236,13 @@ namespace CharacterStudio
             if (dialogue) DialogueTab(viewer, x, y);
             else Traits(viewer, x, y, bottom);
             GUI.enabled = enabled;
-            Text(new Rect(x, bottom - 176, 338, 23), viewer.Comparing ? "Правки сохранены в черновике" :
-                dialogue ? "Мимика не меняет форму лица" : "Нажмите на число для сброса одной черты", _hint, Muted);
+            string tip = viewer.Comparing ? "Правки сохранены в черновике" :
+                back.Contains(Event.current.mousePosition) ? "Ctrl + Z    Отменить правку внешности" :
+                forward.Contains(Event.current.mousePosition) ? "Ctrl + Y    Повторить правку внешности" :
+                dialogue ? "Мимика не меняет форму лица" :
+                viewer.Group == PortraitFraming.Colors ? "Кнопка «Сброс» возвращает исходный цвет" :
+                "Нажмите на число для сброса одной черты";
+            Text(new Rect(x, bottom - 173, 338, 23), tip, _hint, Muted);
             if (Button(new Rect(x, bottom - 140, 164, 40), viewer.Comparing ? "К правкам" : "Сравнить",
                 viewer.Comparing ? Gold : Stone, Ink)) viewer.Comparing = !viewer.Comparing;
             GUI.enabled = enabled && !viewer.Comparing;
@@ -208,17 +269,60 @@ namespace CharacterStudio
         {
             for (int i = 0; i < Groups.Length; i++)
             {
-                var rect = new Rect(x + i % 3 * 115, y + 104 + i / 3 * 43, 108, 36);
+                var rect = new Rect(x + i % 3 * 115, y + 96 + i / 3 * 40, 108, 34);
                 bool active = i == viewer.Group;
-                if (Button(rect, Groups[i], active ? Pine : Stone, active ? Paper : Ink)) viewer.Group = i;
+                if (Button(rect, Groups[i], active ? Pine : _hover == i ? Gold : Stone, active ? Paper : Ink))
+                    viewer.Group = i;
             }
-            float pitch = (bottom - y - 384) / 5;
-            float row = y + 208;
+            float row = y + 224;
+            float space = bottom - row - 174;
+            if (viewer.Group == PortraitFraming.Colors)
+            {
+                Palette(viewer, x, row, space);
+                return;
+            }
+            int count = 0;
+            foreach (var t in viewer.Face.Traits) if (t.Group == viewer.Group) count++;
+            if (count == 0)
+                Text(new Rect(x, row, 338, 36), "У этого облика нет параметров этой зоны", _hint, Muted);
+            float pitch = space / Mathf.Max(5, count);
             foreach (var t in viewer.Face.Traits)
             {
                 if (t.Group != viewer.Group) continue;
-                Slider(t, x, row, viewer.Comparing);
+                Slider(viewer.Face, t, x, row, viewer.Comparing);
                 row += pitch;
+            }
+        }
+
+        private void Palette(CharacterEditor viewer, float x, float row, float space)
+        {
+            for (int i = 0; i < Channels.Length; i++)
+            {
+                var channel = (ToneChannel)i;
+                int index = viewer.Comparing ? 0 : viewer.Face.Tone(channel);
+                float y = row + i * space / 3 + 6;
+                Text(new Rect(x, y, 108, 28), Channels[i], _label, Ink);
+                if (!viewer.Avatar.Palette.Available(channel))
+                {
+                    Text(new Rect(x + 110, y, 220, 28), "Материал недоступен", _hint, Muted);
+                    continue;
+                }
+                int label = index;
+                if (Button(new Rect(x + 263, y, 75, 28), "Сброс", Stone, Pine)) viewer.Face.SetTone(channel, 0);
+                for (int n = 1; n <= FaceProfile.ToneCount; n++)
+                {
+                    var r = new Rect(x + (n - 1) * 49, y + 38, 44, 44);
+                    bool over = GUI.enabled && r.Contains(Event.current.mousePosition);
+                    if (over) label = n;
+                    Fill(r, index == n ? Pine : over ? Gold : Line, 22);
+                    if (index == n || over) Fill(new Rect(r.x + 3, r.y + 3, 38, 38), Paper, 19);
+                    float pad = index == n || over ? 5 : 1;
+                    Fill(new Rect(r.x + pad, r.y + pad, 44 - pad * 2, 44 - pad * 2),
+                        PortraitPalette.Sample(channel, n), 22 - pad);
+                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) viewer.Face.SetTone(channel, n);
+                }
+                Text(new Rect(x + 108, y, 147, 28), PortraitPalette.Name(channel, label), _hint, Pine);
+                if (i < 2) Fill(new Rect(x, y + space / 3 - 15, 338, 1), Line);
             }
         }
 
@@ -290,20 +394,33 @@ namespace CharacterStudio
                 Fill(new Rect(x, y + 538, 338 * Mathf.Clamp01(viewer.SpeechPosition / clip.length), 4), Pine, 2);
         }
 
-        private void Slider(FaceProfile.Trait trait, float x, float y, bool original)
+        private void Slider(FaceProfile face, FaceProfile.Trait trait, float x, float y, bool original)
         {
             var d = trait.Draft;
             var e = Event.current;
-            var track = new Rect(x, y + 25, 338, 32);
+            var track = new Rect(x, y + 25, 338, 28);
             int id = GUIUtility.GetControlID(FocusType.Passive, track);
             if (GUI.enabled && e.button == 0 && e.type == EventType.MouseDown && track.Contains(e.mousePosition))
+            {
+                face.BeginEdit();
+                _pressX = e.mousePosition.x;
+                _thumbStart = d.Value;
+                float centerX = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, _thumbStart);
+                _grabbedThumb = Mathf.Abs(centerX - _pressX) <= 9;
                 GUIUtility.hotControl = id;
+            }
             if (GUI.enabled && GUIUtility.hotControl == id &&
                 (e.type == EventType.MouseDown || e.type == EventType.MouseDrag || e.type == EventType.MouseUp))
             {
-                float t = Mathf.InverseLerp(x + 9, x + 329, e.mousePosition.x);
-                d.Value = Mathf.Lerp(d.Min, d.Max, t);
-                if (e.type == EventType.MouseUp) GUIUtility.hotControl = 0;
+                // Захват за край ручки сохраняет смещение. Без сдвига значение остаётся точным.
+                d.Value = _grabbedThumb
+                    ? _thumbStart + (e.mousePosition.x - _pressX) * (d.Max - d.Min) / 320
+                    : Mathf.Lerp(d.Min, d.Max, Mathf.InverseLerp(x + 9, x + 329, e.mousePosition.x));
+                if (e.type == EventType.MouseUp)
+                {
+                    GUIUtility.hotControl = 0;
+                    face.EndEdit();
+                }
                 e.Use();
             }
             float value = original ? d.Original : d.Value;
@@ -311,7 +428,12 @@ namespace CharacterStudio
             float span = delta >= 0 ? d.Max - d.Original : d.Original - d.Min;
             int amount = span > 0 ? Mathf.RoundToInt(delta / span * 100) : 0;
             Text(new Rect(x, y, 272, 24), trait.Label, _label, Ink);
-            if (Button(new Rect(x + 282, y - 2, 56, 27), amount.ToString("+0;-0;0"), Stone, Pine)) d.Reset();
+            if (Button(new Rect(x + 282, y - 2, 56, 27), amount.ToString("+0;-0;0"), Stone, Pine))
+            {
+                face.BeginEdit();
+                d.Reset();
+                face.EndEdit();
+            }
             float center = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, d.Original);
             float thumb = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, value);
             Fill(new Rect(x + 9, y + 39, 320, 4), Line, 2);
