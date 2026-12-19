@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace CharacterStudio
 {
-    internal sealed class FacePanel
+    internal sealed partial class FacePanel
     {
         public const float Width = 390;
         public static float Scale => Mathf.Min(Screen.width / 930f, Screen.height / 728f, 1.65f);
@@ -56,10 +56,16 @@ namespace CharacterStudio
 
         public void Draw(CharacterEditor viewer)
         {
+            if (viewer.Capturing) return;
+            if (viewer.HidePanel && Event.current.type != EventType.KeyDown && Event.current.type != EventType.KeyUp) return;
             var e = Event.current;
             if (e.type == EventType.KeyDown || e.type == EventType.KeyUp)
             {
-                if (viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift)) GUIUtility.hotControl = 0;
+                if (!LibraryKey(viewer, e) && !ToolsKey(viewer, e) && viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift))
+                {
+                    StopInput(viewer);
+                    GUIUtility.hotControl = 0;
+                }
                 e.Use();
                 return;
             }
@@ -79,8 +85,12 @@ namespace CharacterStudio
                     ConversationControls(viewer, viewer.Conversation, w + Width, h);
                     return;
                 }
+                if (e.type == EventType.MouseDown) _entry = null;
                 Portrait(viewer, w, h);
-                Properties(viewer, w, h);
+                if (viewer.CheckOpen) CheckPortrait(viewer, w, h);
+                else if (viewer.OptionsOpen) Options(viewer, w, h);
+                else if (viewer.LibraryOpen) Library(viewer, w, h);
+                else Properties(viewer, w, h);
             }
             finally
             {
@@ -134,13 +144,15 @@ namespace CharacterStudio
             for (int i = 0; i < viewer.options.Length; i++)
             {
                 bool active = i == viewer.Index;
-                if (Button(new Rect(102 + 47 * i, 28, 42, 36), (i + 1).ToString(),
-                    active ? Gold : Ink, active ? Ink : Paper)) viewer.Select(i);
+                var card = new Rect(102 + 47 * i, 26, 40, 40);
+                Fill(card, active ? Gold : card.Contains(e.mousePosition) ? Paper : Ink, 6);
+                GUI.DrawTexture(new Rect(card.x + 3, card.y + 3, 34, 34), viewer.Portrait(i));
+                if (GUI.Button(card, GUIContent.none, GUIStyle.none)) viewer.Select(i);
             }
             if (viewer.Comparing)
             {
                 Fill(new Rect(w - 188, 22, 166, 48), Gold, 12);
-                Text(new Rect(w - 188, 22, 166, 48), "Исходный облик", _button, Ink);
+                Text(new Rect(w - 188, 22, 166, 48), viewer.Variant != null ? viewer.VariantName : "Исходный облик", _button, Ink);
             }
             else if (viewer.CanConverse && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
                 viewer.StartConversation();
@@ -151,6 +163,39 @@ namespace CharacterStudio
             if (Button(new Rect(zoomX + 47, zoomY + 6, 72, 36), Mathf.RoundToInt(viewer.Zoom * 100) + "%", Ink, Paper))
                 viewer.Zoom = 1;
             if (Button(new Rect(zoomX + 121, zoomY + 6, 39, 36), "+", Pine, Paper)) viewer.Zoom += .2f;
+            var shapeButton = new Rect(22, 78, 178, 39);
+            if (Button(shapeButton, viewer.Sculpting ? "Форма мышью   F" : "Править форму   F",
+                viewer.Sculpting ? Gold : Ink, viewer.Sculpting ? Ink : Paper))
+            {
+                if (!viewer.Comparing)
+                {
+                    viewer.CheckOpen = viewer.OptionsOpen = viewer.LibraryOpen = false;
+                    viewer.Sculpting = !viewer.Sculpting;
+                    viewer.DialoguePanel = false;
+                }
+            }
+            var library = new Rect(22, 125, 178, 39);
+            if (Button(library, viewer.LibraryOpen ? "К лицу    L" : "Мои образы    L",
+                viewer.LibraryOpen ? Gold : Ink, viewer.LibraryOpen ? Ink : Paper))
+            {
+                if (!viewer.Comparing) viewer.CheckOpen = viewer.OptionsOpen = false;
+                if (viewer.LibraryOpen) viewer.Comparing = false;
+                if (!viewer.Comparing) viewer.LibraryOpen = !viewer.LibraryOpen;
+            }
+            var options = new Rect(22, 172, 178, 39);
+            if (Button(options, viewer.OptionsOpen ? "К лицу    V" : "Варианты    V",
+                viewer.OptionsOpen ? Gold : Ink, viewer.OptionsOpen ? Ink : Paper) && !viewer.Comparing)
+            {
+                viewer.CheckOpen = viewer.LibraryOpen = false;
+                viewer.OptionsOpen = !viewer.OptionsOpen;
+            }
+            var check = new Rect(22, 219, 178, 39);
+            if (Button(check, viewer.CheckOpen ? "К лицу    P" : "Свет и мимика    P",
+                viewer.CheckOpen ? Gold : Ink, viewer.CheckOpen ? Ink : Paper))
+            {
+                if (viewer.CheckOpen) viewer.Comparing = false;
+                viewer.OpenCheck();
+            }
             float x = w / 2 - 234, y = h - 98;
             Fill(new Rect(x, y, 468, 78), Ink, 14);
             bool front = Mathf.Abs(viewer.Yaw) < .1f;
@@ -162,23 +207,37 @@ namespace CharacterStudio
                 viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
             if (Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
                 viewer.Live ? Gold : Ink, viewer.Live ? Ink : Paper)) viewer.Live = !viewer.Live;
-            string hint = _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
+            string hint = viewer.Sculpting ? ShapeHint(viewer) : _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
                 "Тяните для поворота    ·    Колесо меняет масштаб";
             Text(new Rect(x, y + 46, 468, 26), hint, _hint, Paper);
 
             var stage = new Rect(0, 76, w, h - 178);
-            bool inside = stage.Contains(e.mousePosition) &&
+            bool inside = stage.Contains(e.mousePosition) && !shapeButton.Contains(e.mousePosition) && !options.Contains(e.mousePosition) && !check.Contains(e.mousePosition) && !library.Contains(e.mousePosition) &&
                 !new Rect(zoomX, zoomY, 166, 48).Contains(e.mousePosition);
             var screen = new Vector2(e.mousePosition.x * Scale, Screen.height - e.mousePosition.y * Scale);
             int id = GUIUtility.GetControlID(FocusType.Passive, stage);
             _hover = inside && GUIUtility.hotControl == 0 ? viewer.FeatureAt(screen) : -1;
-            if (e.type == EventType.ScrollWheel && inside)
+            bool drawing = !viewer.CheckOpen && !viewer.OptionsOpen && !viewer.LibraryOpen && viewer.Sculpting && !viewer.Comparing && !viewer.DialoguePanel;
+            if (drawing && Editable(_hover))
+            {
+                var point = e.mousePosition;
+                Fill(new Rect(point.x - 8, point.y - 8, 16, 16), Ink, 8);
+                Fill(new Rect(point.x - 6, point.y - 6, 12, 12), Gold, 6);
+            }
+            if (e.type == EventType.ScrollWheel && inside && GUIUtility.hotControl == 0)
             {
                 viewer.Zoom -= Mathf.Clamp(e.delta.y * .05f, -.3f, .3f);
                 e.Use();
             }
-            if (e.type == EventType.MouseDown && e.button == 0 && inside)
+            if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1) && inside && GUIUtility.hotControl == 0)
             {
+                _secondary = e.button == 1;
+                if (drawing && !_secondary && Editable(_hover))
+                {
+                    int side = screen.x < viewer.portraitCamera.WorldToScreenPoint(viewer.Avatar.Rig.CurrentEyes).x ? -1 : 1;
+                    _sculpt = new FaceSculpt(viewer.Face, _hover, viewer.Yaw, side, viewer.Zoom);
+                    viewer.LockedGroup = viewer.Group;
+                }
                 _press = e.mousePosition;
                 _initialYaw = viewer.Yaw;
                 _turning = false;
@@ -190,12 +249,24 @@ namespace CharacterStudio
             if (e.type == EventType.MouseDrag)
             {
                 _turning |= (e.mousePosition - _press).sqrMagnitude > 16;
-                if (_turning) viewer.Yaw = Mathf.Clamp(_initialYaw + (e.mousePosition.x - _press.x) * .36f, -105, 105);
+                if (_turning && _sculpt != null)
+                {
+                    if (_sculpt.Drag(e.mousePosition.x - _press.x, _press.y - e.mousePosition.y, e.shift))
+                    {
+                        var active = _sculpt.Trait!;
+                        _selected = active.Id;
+                        viewer.Group = active.Group;
+                    }
+                }
+                else if (_turning) viewer.Yaw = Mathf.Clamp(_initialYaw + (e.mousePosition.x - _press.x) * .36f, -105, 105);
                 e.Use();
             }
             else if (e.type == EventType.MouseUp)
             {
-                if (!_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
+                _sculpt?.Finish(false);
+                _sculpt = null;
+                viewer.LockedGroup = null;
+                if (!_secondary && !_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
                 {
                     // Уже первый щелчок сдвигает увеличенный кадр к выбранной области.
                     if (_focus && !viewer.Comparing && !viewer.DialoguePanel && viewer.Group == _pickedGroup &&
@@ -241,6 +312,8 @@ namespace CharacterStudio
                 forward.Contains(Event.current.mousePosition) ? "Ctrl + Y    Повторить правку внешности" :
                 dialogue ? "Мимика не меняет форму лица" :
                 viewer.Group == PortraitFraming.Colors ? "Кнопка «Сброс» возвращает исходный цвет" :
+                _entry != null ? "Введите от −100 до 100     Enter — готово" :
+                _selected != null ? "Стрелки   ·   Enter — число   ·   Клик — сброс" :
                 "Нажмите на число для сброса одной черты";
             Text(new Rect(x, bottom - 173, 338, 23), tip, _hint, Muted);
             if (Button(new Rect(x, bottom - 140, 164, 40), viewer.Comparing ? "К правкам" : "Сравнить",
@@ -402,6 +475,7 @@ namespace CharacterStudio
             int id = GUIUtility.GetControlID(FocusType.Passive, track);
             if (GUI.enabled && e.button == 0 && e.type == EventType.MouseDown && track.Contains(e.mousePosition))
             {
+                _selected = trait.Id;
                 face.BeginEdit();
                 _pressX = e.mousePosition.x;
                 _thumbStart = d.Value;
@@ -424,15 +498,20 @@ namespace CharacterStudio
                 e.Use();
             }
             float value = original ? d.Original : d.Value;
-            float delta = value - d.Original;
-            float span = delta >= 0 ? d.Max - d.Original : d.Original - d.Min;
-            int amount = span > 0 ? Mathf.RoundToInt(delta / span * 100) : 0;
-            Text(new Rect(x, y, 272, 24), trait.Label, _label, Ink);
-            if (Button(new Rect(x + 282, y - 2, 56, 27), amount.ToString("+0;-0;0"), Stone, Pine))
+            int amount = FaceSculpt.Amount(d, value);
+            bool selected = _selected == trait.Id;
+            Text(new Rect(x, y, 272, 24), trait.Label, _label, selected ? Pine : Ink);
+            string number = selected && _entry != null ? _entry + "|" : amount.ToString("+0;-0;0");
+            if (Button(new Rect(x + 282, y - 2, 56, 27), number, selected ? Gold : Stone, Pine))
             {
-                face.BeginEdit();
-                d.Reset();
-                face.EndEdit();
+                _selected = trait.Id;
+                if (e.shift) _entry = "";
+                else
+                {
+                    face.BeginEdit();
+                    d.Reset();
+                    face.EndEdit();
+                }
             }
             float center = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, d.Original);
             float thumb = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, value);

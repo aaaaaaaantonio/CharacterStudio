@@ -175,6 +175,13 @@ namespace CharacterStudio
             EndEdit();
         }
 
+        internal void RestoreTones(int skin, int hair, int eyes)
+        {
+            _tones[(int)ToneChannel.Skin] = skin;
+            _tones[(int)ToneChannel.Hair] = hair;
+            _tones[(int)ToneChannel.Eyes] = eyes;
+        }
+
         private void ForgetHistory()
         {
             _before = null;

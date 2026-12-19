@@ -9,7 +9,7 @@ using UnityEngine;
 namespace CharacterStudio
 {
     [DefaultExecutionOrder(900)]
-    public class CharacterEditor : MonoBehaviour
+    public partial class CharacterEditor : MonoBehaviour
     {
         public GameObject prefab = null!;
         public UMAPreset[] options = null!;
@@ -74,6 +74,7 @@ namespace CharacterStudio
             {
                 if (_comparing == value) return;
                 _comparing = value;
+                if (!value) Variant = null;
                 if (value && Speaking)
                 {
                     _preview.Pause();
@@ -91,6 +92,8 @@ namespace CharacterStudio
         public float Expression { get; private set; }
         public float Yaw { get; set; }
         public int Group { get; set; }
+        public bool Sculpting { get; set; }
+        internal int? LockedGroup { get; set; }
         private float _zoom = 1;
         public float Zoom
         {
@@ -185,6 +188,8 @@ namespace CharacterStudio
                 _people[i] = avatar;
                 _faces[i] = avatar.Profile(initial);
             }
+            InitializeLooks();
+            CreatePortraits();
             _ready = true;
             Select(0);
             Ready();
@@ -276,6 +281,7 @@ namespace CharacterStudio
             if (!CanConverse || Conversation != null || Comparing) return;
             Face.EndEdit();
             _fill.enabled = _rim.enabled = false;
+            StudioLighting(PortraitLightMode.Neutral);
             var player = new ConversationPlayer(lines, _preview);
             _fromRoom = !Editing;
             Open();
@@ -331,13 +337,22 @@ namespace CharacterStudio
                 }
                 return true;
             }
+            if (HidePanel)
+            {
+                if (type == EventType.KeyUp && (key == KeyCode.H || key == KeyCode.Escape)) HidePanel = false;
+                return true;
+            }
             // При удержании Esc повторы KeyDown должны остаться в редакторе, иначе отменится и команда комнаты.
             if (type == EventType.KeyUp && key == KeyCode.Escape)
             {
                 Close(false);
                 return true;
             }
+            if (type == EventType.KeyUp && key == KeyCode.H) { HidePanel = true; Face.EndEdit(); return true; }
             if (type != EventType.KeyDown) return false;
+            if (Comparing && (key == KeyCode.D || key == KeyCode.F || key == KeyCode.L || key == KeyCode.V))
+                return false;
+            if (key == KeyCode.F || key == KeyCode.D || key == KeyCode.L || key == KeyCode.V) CheckOpen = false;
             if (control)
             {
                 if (Comparing || (key != KeyCode.Z && key != KeyCode.Y)) return false;
@@ -352,8 +367,13 @@ namespace CharacterStudio
                 case KeyCode.E: Yaw = Mathf.Min(105, Yaw + 12); break;
                 case KeyCode.Space: Smiling = !Smiling; break;
                 case KeyCode.M: Live = !Live; break;
+                case KeyCode.P: OpenCheck(); Face.EndEdit(); return true;
+                case KeyCode.H: break;
+                case KeyCode.V: if (!Comparing) { LibraryOpen = false; OptionsOpen = !OptionsOpen; } Face.EndEdit(); return true;
+                case KeyCode.L: OptionsOpen = false; if (!Comparing) LibraryOpen = !LibraryOpen; Face.EndEdit(); return true;
+                case KeyCode.F: OptionsOpen = LibraryOpen = false; Sculpting = !Sculpting; DialoguePanel = false; Face.EndEdit(); return true;
                 case KeyCode.Alpha0: Zoom = 1; break;
-                case KeyCode.D: Face.EndEdit(); DialoguePanel = !DialoguePanel; return true;
+                case KeyCode.D: OptionsOpen = LibraryOpen = false; Face.EndEdit(); DialoguePanel = !DialoguePanel; return true;
                 case KeyCode.R: ToggleSpeech(); break;
                 case KeyCode.Alpha1: case KeyCode.Alpha2: case KeyCode.Alpha3: case KeyCode.Alpha4:
                     Select((int)key - (int)KeyCode.Alpha1);
@@ -365,6 +385,7 @@ namespace CharacterStudio
         public void Select(int index)
         {
             if (!_ready || Conversation != null || (uint)index >= _people.Length) return;
+            _panel?.StopInput(this);
             Face.EndEdit();
             if (Avatar != _people[index]) Avatar.Show(false);
             Index = index;
@@ -377,12 +398,14 @@ namespace CharacterStudio
         {
             if (!Editing) return;
             if (Conversation != null) StopConversation();
+            _panel?.StopInput(this);
             if (apply)
             {
                 _accepted = Index;
                 Face.Commit();
             }
             StopSpeech();
+            CheckOpen = HidePanel = PreviewPlaying = OptionsOpen = LibraryOpen = false;
             Mood = Emotion.Neutral;
             FocusPreview = false;
             DialoguePanel = false;
@@ -414,7 +437,7 @@ namespace CharacterStudio
             if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
             if (Editing || _applyPending)
             {
-                Avatar.Apply(options[Index], Face, Comparing);
+                Avatar.Apply(options[Index], Variant ?? Face, Comparing && Variant == null);
                 _applyPending = false;
             }
             PlaceAvatar();
@@ -431,10 +454,12 @@ namespace CharacterStudio
                 CurrentEmotion = _dialogue.Express(Mood, Intensity, elapsed);
                 CurrentMouth = ReadSpeech();
             }
-            Avatar.Rig.Apply(CurrentMotion, Expression, CurrentEmotion, CurrentMouth);
+            if (Editing && CheckOpen) CheckPose(dt);
+            else Avatar.Rig.Apply(CurrentMotion, Expression, CurrentEmotion, CurrentMouth);
             if (Editing)
             {
                 var pose = Avatar.Root.rotation;
+                StudioLighting(LightMode);
                 _fill.enabled = _rim.enabled = true;
                 var head = Avatar.Head.position;
                 _light.transform.position = head + pose * new Vector3(.52f, .43f, 1.18f);
@@ -444,7 +469,7 @@ namespace CharacterStudio
                 var rotation = Quaternion.Euler(1.5f, Yaw - 35, 0);
                 float behindPanel = FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
                 float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
-                var target = PortraitFraming.Center(Avatar, Group, Zoom, rotation);
+                var target = PortraitFraming.Center(Avatar, LockedGroup ?? Group, Zoom, rotation);
                 target += rotation * Vector3.right * (behindPanel * camera.aspect * size);
                 camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * 14, rotation);
                 camera.orthographicSize = size;
