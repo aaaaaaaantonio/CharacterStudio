@@ -56,12 +56,18 @@ namespace CharacterStudio
         public LipSync(SpeechCue[] cues)
         {
             _keys = (SpeechCue[])cues.Clone();
-            for (int i = 0; i < _keys.Length; i++)
+            if (!Ordered(_keys))
+                throw new ArgumentException("Expected increasing speech times in seconds.", nameof(cues));
+        }
+
+        internal static bool Ordered(SpeechCue[] cues)
+        {
+            for (int i = 0; i < cues.Length; i++)
             {
-                float t = _keys[i].seconds;
-                if (!float.IsFinite(t) || t < 0 || (i > 0 && t <= _keys[i - 1].seconds))
-                    throw new ArgumentException("Expected increasing speech times in seconds.", nameof(cues));
+                float t = cues[i].seconds;
+                if (!float.IsFinite(t) || t < 0 || (i > 0 && t <= cues[i - 1].seconds)) return false;
             }
+            return true;
         }
 
         // Поиск по абсолютному времени поддерживает перемотку, паузу и повтор фразы.

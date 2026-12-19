@@ -19,6 +19,22 @@ namespace CharacterStudio
         public AudioClip? previewSpeech;
         public SpeechCue[] speechCues = Array.Empty<SpeechCue>();
         public AudioSource? speaker;
+        [Header("Conversation")]
+        public string firstName = "Мира", secondName = "Лев";
+        public SpokenLine[] lines = SpokenLine.Example();
+        public ConversationPlayer? Conversation { get; private set; }
+        public bool CanConverse => _ready && options.Length > 1 && CharacterStudio.Conversation.CanPlay(lines);
+        private bool _fromRoom;
+        private int FirstIndex => Index == options.Length - 1 ? 0 : Index;
+        private int SecondIndex => options.Length - 1;
+        public StudioAvatar FirstActor => _people[FirstIndex];
+        public StudioAvatar SecondActor => _people[SecondIndex];
+        protected StudioAvatar Partner => Avatar == FirstActor ? SecondActor : FirstActor;
+        protected virtual Vector3 ConversationStage => Stage;
+        protected virtual float? ConversationSampleTime => null;
+        protected virtual void PlaceParticipant(StudioAvatar actor, Vector3 position, Quaternion rotation) =>
+            actor.Root.SetPositionAndRotation(position, rotation);
+
         private readonly Dialogue _dialogue = new();
         private readonly SpeechSampler _sampler = new();
         private AudioSource _preview = null!;
@@ -33,7 +49,7 @@ namespace CharacterStudio
         public FaceMotion CurrentMotion { get; private set; }
         public MouthPose CurrentMouth { get; private set; }
         public ExpressionPose CurrentEmotion { get; private set; }
-        public bool Speaking => _preview != null && (_preview.isPlaying || _speechPaused);
+        public bool Speaking => Conversation == null && _preview != null && (_preview.isPlaying || _speechPaused);
         public float SpeechPosition => Speaking ? _preview.timeSamples / (float)_preview.clip.frequency : 0;
         private StudioAvatar[] _people = null!;
         private FaceProfile[] _faces = null!;
@@ -45,7 +61,7 @@ namespace CharacterStudio
         private Vector3 _position;
         private Quaternion _rotation;
         private bool _orthographic;
-        private float _size;
+        private float _size, _conversationFov;
         public int Index { get; private set; }
         public StudioAvatar Avatar => _people[Index];
         public FaceProfile Face => _faces[Index];
@@ -104,12 +120,13 @@ namespace CharacterStudio
             _light.range = 2.9f;
             _light.intensity = 1.65f;
             _light.enabled = false;
-            var models = new Dictionary<string, StudioAvatar>();
+            // Последний образ играет вторую роль даже при совпадающем типе тела.
+            var models = new Dictionary<(string race, bool partner), StudioAvatar>();
             for (int i = 0; i < options.Length; i++)
             {
                 var initial = options[i];
                 if (initial == null) throw new InvalidOperationException("Missing preset " + i);
-                string race = initial.Definition.RaceName;
+                var race = (initial.Definition.RaceName, i == SecondIndex);
                 if (!models.TryGetValue(race, out var avatar))
                 {
                     var go = Instantiate(prefab, Stage, Quaternion.identity, transform);
@@ -146,7 +163,7 @@ namespace CharacterStudio
         public void SetSpeech(AudioClip? clip, SpeechCue[]? cues = null)
         {
             var timeline = cues != null && cues.Length > 0 ? new LipSync(cues) : null;
-            StopSpeech();
+            if (Conversation == null) StopSpeech();
             if (clip != null && clip.loadType == AudioClipLoadType.DecompressOnLoad &&
                 clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
             previewSpeech = clip;
@@ -163,7 +180,7 @@ namespace CharacterStudio
 
         public void ToggleSpeech()
         {
-            if (!Editing || Comparing) return;
+            if (!Editing || Comparing || Conversation != null) return;
             if (Speaking) StopSpeech();
             else if (previewSpeech != null)
             {
@@ -192,6 +209,7 @@ namespace CharacterStudio
         public void Open()
         {
             if (!_ready || Editing) return;
+            if (options.Length > 1) Partner.Show(false);
             _position = portraitCamera.transform.position;
             _rotation = portraitCamera.transform.rotation;
             _orthographic = portraitCamera.orthographic;
@@ -206,9 +224,71 @@ namespace CharacterStudio
             EditingChanged(true);
         }
 
+        protected void ShowPartner()
+        {
+            int index = Index == SecondIndex ? FirstIndex : SecondIndex;
+            Partner.Show(true);
+            Partner.Apply(options[index], _faces[index], false);
+        }
+
+        public void StartConversation()
+        {
+            if (!CanConverse || Conversation != null || Comparing) return;
+            var player = new ConversationPlayer(lines, _preview);
+            _fromRoom = !Editing;
+            Open();
+            StopSpeech();
+            ShowPartner();
+            _conversationFov = portraitCamera.fieldOfView;
+            portraitCamera.orthographic = false;
+            portraitCamera.fieldOfView = 44;
+            Conversation = player;
+        }
+
+        public void EndConversation()
+        {
+            if (Conversation == null) return;
+            StopConversation();
+            if (_fromRoom) Close(false);
+        }
+
+        private void StopConversation()
+        {
+            StopSpeech();
+            Partner.Rig.Restore();
+            Partner.Show(false);
+            portraitCamera.fieldOfView = _conversationFov;
+            portraitCamera.orthographic = true;
+            Conversation = null;
+        }
+
+        private void FrameConversation(ConversationPlayer player, float dt)
+        {
+            var stage = ConversationStage;
+            PlaceParticipant(FirstActor, stage - Vector3.right * .355f, Quaternion.Euler(0, 115, 0));
+            PlaceParticipant(SecondActor, stage + Vector3.right * .355f, Quaternion.Euler(0, -115, 0));
+            player.Animate(FirstActor, SecondActor, dt, ConversationSampleTime);
+            var center = (FirstActor.Rig.EyeCenter + SecondActor.Rig.EyeCenter) * .5f;
+            _light.transform.position = center + new Vector3(0, .3f, -1.02f);
+            float distance = Mathf.Max(.885f, 1.43f / portraitCamera.aspect);
+            var rotation = Quaternion.Euler(4, 0, 0);
+            var target = center - Vector3.up * .062f;
+            portraitCamera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * distance, rotation);
+        }
+
         // Возвращает true, когда клавиша прерывает текущий жест мыши.
         public bool HandleKey(EventType type, KeyCode key)
         {
+            if (Conversation != null)
+            {
+                if (type == EventType.KeyUp)
+                {
+                    if (key == KeyCode.Escape) EndConversation();
+                    else if (key == KeyCode.Space) Conversation.TogglePause();
+                    else if (key == KeyCode.R) Conversation.Replay();
+                }
+                return true;
+            }
             // При удержании Esc повторы KeyDown должны остаться в редакторе, иначе отменится и команда комнаты.
             if (type == EventType.KeyUp && key == KeyCode.Escape)
             {
@@ -218,6 +298,7 @@ namespace CharacterStudio
             if (type != EventType.KeyDown) return false;
             switch (key)
             {
+                case KeyCode.T: StartConversation(); return true;
                 case KeyCode.Q: Yaw = Mathf.Max(-105, Yaw - 12); break;
                 case KeyCode.E: Yaw = Mathf.Min(105, Yaw + 12); break;
                 case KeyCode.Space: Smiling = !Smiling; break;
@@ -233,7 +314,7 @@ namespace CharacterStudio
 
         public void Select(int index)
         {
-            if (!_ready || (uint)index >= _people.Length) return;
+            if (!_ready || Conversation != null || (uint)index >= _people.Length) return;
             if (Avatar != _people[index]) Avatar.Show(false);
             Index = index;
             _applyPending = true;
@@ -244,6 +325,7 @@ namespace CharacterStudio
         public void Close(bool apply)
         {
             if (!Editing) return;
+            if (Conversation != null) StopConversation();
             if (apply)
             {
                 _accepted = Index;
@@ -270,6 +352,12 @@ namespace CharacterStudio
         {
             if (!_ready) return;
             float dt = FrameSeconds;
+            if (Conversation != null)
+            {
+                Avatar.Apply(options[Index], Face, false);
+                FrameConversation(Conversation, dt);
+                return;
+            }
             if (Editing && Live && !Comparing) _previewTime += dt;
             if (!Editing && !IdlePaused) _idleTime += dt;
             if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);

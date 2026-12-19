@@ -16,6 +16,7 @@ namespace CharacterStudio
         private static readonly Color Muted = new Color32(87, 105, 101, 255);
         private static readonly Color Line = new Color32(202, 208, 198, 255);
         private static readonly Color Gold = new Color32(232, 198, 150, 255);
+        private readonly GUIStyle _caption = Style(22, false, TextAnchor.MiddleCenter);
         private readonly GUIStyle _title = Style(29, true, TextAnchor.MiddleLeft);
         private readonly GUIStyle _label = Style(16, false, TextAnchor.MiddleLeft);
         private readonly GUIStyle _small = Style(13, true, TextAnchor.MiddleLeft);
@@ -61,6 +62,11 @@ namespace CharacterStudio
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
             try
             {
+                if (viewer.Conversation != null)
+                {
+                    ConversationControls(viewer, viewer.Conversation, w + Width, h);
+                    return;
+                }
                 Portrait(viewer, w, h);
                 Properties(viewer, w, h);
             }
@@ -68,6 +74,37 @@ namespace CharacterStudio
             {
                 GUI.matrix = saved;
             }
+        }
+
+        private void ConversationControls(CharacterEditor viewer, ConversationPlayer player, float w, float h)
+        {
+            var frame = player.Frame;
+            var line = player.Line;
+            if (Button(new Rect(24, 22, 152, 42), "Назад    Esc", Ink, Paper))
+            {
+                viewer.EndConversation();
+                return;
+            }
+            if (!frame.Finished && Button(new Rect(w - 362, 22, 178, 42),
+                player.Paused ? "Играть    Пробел" : "Пауза    Пробел", Ink, Paper))
+                player.TogglePause();
+            if (Button(new Rect(w - 174, 22, 150, 42), "Сначала    R", frame.Finished ? Gold : Ink, frame.Finished ? Ink : Paper))
+                player.Replay();
+
+            float width = Mathf.Min(w - 92, 692);
+            float x = (w - width) * .5f;
+            float y = h - 140;
+            Fill(new Rect(x, y, width, 116), new Color32(24, 41, 41, 242), 16);
+            string name = line.speaker == Role.First ? viewer.firstName : viewer.secondName;
+            string label = frame.Finished ? "Конец разговора" : name;
+            Text(new Rect(x + 24, y + 9, width - 48, 28), label, _button, Gold);
+            Text(new Rect(x + width - 95, y + 9, 86, 28), $"{frame.Index + 1}  /  {player.Count}", _hint, Stone);
+            _caption.wordWrap = true;
+            Text(new Rect(x + 22, y + 32, width - 44, 58), line.text, _caption, Paper);
+            var progress = new Rect(x + 26, y + 97, width - 52, 4);
+            Fill(progress, Muted, 2);
+            progress.width *= player.Position / player.Timeline.Duration;
+            Fill(progress, Gold, 2);
         }
 
         private static void Finish(CharacterEditor viewer, bool apply)
@@ -92,6 +129,8 @@ namespace CharacterStudio
                 Fill(new Rect(w - 188, 22, 166, 48), Gold, 12);
                 Text(new Rect(w - 188, 22, 166, 48), "Исходный облик", _button, Ink);
             }
+            else if (viewer.CanConverse && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
+                viewer.StartConversation();
             float x = w / 2 - 234, y = h - 98;
             Fill(new Rect(x, y, 468, 78), Ink, 14);
             bool front = Mathf.Abs(viewer.Yaw) < .1f;

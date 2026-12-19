@@ -98,6 +98,7 @@ namespace CharacterStudio
         private readonly List<Joint> _joints = new(24);
         private readonly Joint _head, _jaw, _upperLip, _lowerLip;
         private Vector3 _eyeCenter;
+        public Vector3 CurrentEyes => (_left.Eye + _right.Eye) * .5f;
         public Vector3 EyeCenter => _root.TransformPoint(_eyeCenter);
         private readonly Side _left, _right;
 

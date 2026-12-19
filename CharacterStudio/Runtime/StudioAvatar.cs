@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace CharacterStudio
 {
-    // Одна собранная модель на тип тела. Ползунки не обращаются к генератору одежды и атласов.
+    // Собранная модель одного участника. Ползунки не обращаются к генератору одежды и атласов.
     public sealed class StudioAvatar
     {
         private readonly DynamicCharacterAvatar _avatar;
