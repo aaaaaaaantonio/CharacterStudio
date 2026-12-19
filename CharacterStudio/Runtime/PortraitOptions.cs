@@ -7,7 +7,7 @@ namespace CharacterStudio
     {
         private FaceVariation[] _variations = null!;
         private Texture2D[] _portraits = null!;
-        public bool OptionsOpen { get; set; }
+        public bool OptionsOpen { get => Page == StudioPage.Options; set => SetPage(StudioPage.Options, value); }
         public FaceVariation Variation => _variations[Index];
         public Texture2D Portrait(int index) => _portraits[index];
 

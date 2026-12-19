@@ -8,20 +8,27 @@ namespace CharacterStudio
     {
         private readonly float _span;
         private float _accepted, _value;
+        public int Steps { get; }
         public float Original { get; }
         public float Min => Math.Max(0, Original - _span);
         public float Max => Math.Min(1, Original + _span);
         public float Value
         {
             get => _value;
-            set { if (float.IsFinite(value)) _value = Math.Clamp(value, Min, Max); }
+            set
+            {
+                if (!float.IsFinite(value)) return;
+                _value = Math.Clamp(value, Min, Max);
+                if (Steps > 0) _value = (float)Math.Round(_value * Steps) / Steps;
+            }
         }
 
-        public FaceDraft(float original, float span = .23f)
+        public FaceDraft(float original, float span = .23f, int steps = 0)
         {
             if (!(original >= 0 && original <= 1)) throw new ArgumentOutOfRangeException(nameof(original));
             if (!(span > 0 && span <= 1)) throw new ArgumentOutOfRangeException(nameof(span));
             _span = span;
+            Steps = steps;
             Original = _accepted = _value = original;
         }
 
@@ -30,7 +37,7 @@ namespace CharacterStudio
         public void Reset() => Value = Original;
     }
 
-    public enum ToneChannel { Skin, Hair, Eyes }
+    public enum ToneChannel { Skin, Hair, Eyes, RightEye, Lips, Shadow, Blush, Roots, Tips, Brows, Top, Bottom, Shoes, Accessory }
 
     public sealed class FaceProfile
     {
@@ -52,12 +59,31 @@ namespace CharacterStudio
 
         public const int ToneCount = 7;
         private const int HistoryLimit = 64;
-        private readonly int[] _tones = new int[3], _acceptedTones = new int[3];
+        private const int ChannelCount = (int)ToneChannel.Accessory + 1;
+        private readonly int[] _tones = new int[ChannelCount], _acceptedTones = new int[ChannelCount];
         private readonly List<Snapshot> _past = new(), _future = new();
         private Snapshot? _before;
         public bool CanUndo => _past.Count > 0;
         public bool CanRedo => _future.Count > 0;
         public IReadOnlyList<Trait> Traits { get; }
+        private readonly List<Trait> _all = new();
+        private readonly Dictionary<string, FaceDraft> _controls = new(StringComparer.Ordinal);
+        public IReadOnlyList<Trait> All => _all;
+        public FaceDraft Control(string id) => _controls[id];
+        public bool Has(string id) => _controls.ContainsKey(id);
+        public float Read(string id, bool original = false)
+        {
+            if (!_controls.TryGetValue(id, out var control)) return 0;
+            return original ? control.Original : control.Value;
+        }
+
+        internal Func<IReadOnlyDictionary<string, float>, bool>? CombinationAllowed { get; set; }
+        internal void Define(int group, string id, string label, float value, float span = 1, int steps = 0)
+        {
+            var draft = new FaceDraft(value, span, steps);
+            _controls.Add(id, draft);
+            _all.Add(new Trait(group, id, label, draft));
+        }
 
         public FaceProfile(IReadOnlyDictionary<string, float> values)
         {
@@ -105,6 +131,8 @@ namespace CharacterStudio
             Add(7, "earsPitch", "Наклон ушей", .16f);
             Add(7, "earsYaw", "Оттопыренность", .16f);
             Traits = traits;
+            _all.AddRange(traits);
+            foreach (var t in traits) _controls.Add(t.Id, t.Draft);
         }
 
         // Снимок создаётся на границе жеста. Мимика и положение камеры в него не входят.
@@ -115,15 +143,15 @@ namespace CharacterStudio
 
             public Snapshot(FaceProfile profile)
             {
-                _shape = new float[profile.Traits.Count];
-                for (int i = 0; i < _shape.Length; i++) _shape[i] = profile.Traits[i].Draft.Value;
+                _shape = new float[profile.All.Count];
+                for (int i = 0; i < _shape.Length; i++) _shape[i] = profile.All[i].Draft.Value;
                 _colors = (int[])profile._tones.Clone();
             }
 
             public bool Matches(FaceProfile profile)
             {
                 for (int i = 0; i < _shape.Length; i++)
-                    if (_shape[i] != profile.Traits[i].Draft.Value) return false;
+                    if (_shape[i] != profile.All[i].Draft.Value) return false;
                 for (int i = 0; i < _colors.Length; i++)
                     if (_colors[i] != profile._tones[i]) return false;
                 return true;
@@ -131,7 +159,7 @@ namespace CharacterStudio
 
             public void Restore(FaceProfile profile)
             {
-                for (int i = 0; i < _shape.Length; i++) profile.Traits[i].Draft.Value = _shape[i];
+                for (int i = 0; i < _shape.Length; i++) profile.All[i].Draft.Value = _shape[i];
                 _colors.CopyTo(profile._tones, 0);
             }
         }
@@ -163,10 +191,27 @@ namespace CharacterStudio
         public bool Redo() => Move(_future, _past);
         public int Tone(ToneChannel channel) => _tones[(int)channel];
 
+        // Старые файлы ссылались на семь именованных образцов. Пользовательский RGB хранится без потери точности.
+        internal const int FirstRgb = ToneCount + 1;
+        public int Rgb(ToneChannel channel) => Math.Max(-1, Tone(channel) - FirstRgb);
+
+        public void SetRgb(ToneChannel channel, int color)
+        {
+            if ((uint)color > 0xFFFFFF) throw new ArgumentOutOfRangeException(nameof(color));
+            if ((uint)channel >= _tones.Length) throw new ArgumentOutOfRangeException(nameof(channel));
+            bool transaction = _before == null;
+            if (transaction) BeginEdit();
+            _tones[(int)channel] = FirstRgb + color;
+            string? layer = channel == ToneChannel.Lips ? "lipPigment" : channel == ToneChannel.Blush ? "blush" :
+                channel == ToneChannel.Shadow ? "eyeShadow" : null;
+            if (layer != null && Has(layer) && Read(layer) == 0) Control(layer).Value = .64f;
+            if (transaction) EndEdit();
+        }
+
         // Ноль возвращает материал исходного образа.
         public void SetTone(ToneChannel channel, int index)
         {
-            if ((uint)index > ToneCount) throw new ArgumentOutOfRangeException(nameof(index));
+            if ((uint)index > ToneCount || (channel > ToneChannel.Eyes && index != 0)) throw new ArgumentOutOfRangeException(nameof(index));
             if ((uint)channel >= _tones.Length) throw new ArgumentOutOfRangeException(nameof(channel));
             EndEdit();
             if (Tone(channel) == index) return;
@@ -174,6 +219,10 @@ namespace CharacterStudio
             _tones[(int)channel] = index;
             EndEdit();
         }
+
+        internal void CopyTone(FaceProfile from, ToneChannel channel) => _tones[(int)channel] = from.Tone(channel);
+        internal void ClearTone(ToneChannel channel) => _tones[(int)channel] = 0;
+        internal void RestoreTones(int[] keys) => keys.CopyTo(_tones, 0);
 
         internal void RestoreTones(int skin, int hair, int eyes)
         {
@@ -191,14 +240,14 @@ namespace CharacterStudio
 
         public void Commit()
         {
-            foreach (var t in Traits) t.Draft.Commit();
+            foreach (var t in _all) t.Draft.Commit();
             _tones.CopyTo(_acceptedTones, 0);
             ForgetHistory();
         }
 
         public void Cancel()
         {
-            foreach (var t in Traits) t.Draft.Cancel();
+            foreach (var t in _all) t.Draft.Cancel();
             _acceptedTones.CopyTo(_tones, 0);
             ForgetHistory();
         }
@@ -207,7 +256,7 @@ namespace CharacterStudio
         {
             EndEdit();
             BeginEdit();
-            foreach (var t in Traits) t.Draft.Reset();
+            foreach (var t in _all) t.Draft.Reset();
             Array.Clear(_tones, 0, _tones.Length);
             EndEdit();
         }

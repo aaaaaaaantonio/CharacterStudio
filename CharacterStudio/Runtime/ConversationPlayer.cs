@@ -32,9 +32,9 @@ namespace CharacterStudio
             internal void Animate(StudioAvatar actor, Vector3 target, Role role, ConversationFrame frame,
                 float time, float dt, MouthPose speech)
             {
-                var idle = FaceMotion.Sample(time + (role == Role.First ? .22 : 2.32));
+                var idle = FaceMotion.Sample(time * actor.IdleRate + (role == Role.First ? .22 : 2.32));
                 var local = actor.Root.InverseTransformDirection(target);
-                var look = _face.Look(idle, local.x, local.y, local.z, dt);
+                var look = _face.Look(idle, local.x, local.y, local.z, dt * actor.Tempo);
                 float nod = frame.Nod(role);
                 float accent = frame.Talking(role) ? .65f * Mathf.Sin(frame.Elapsed * 4.1f) +
                     .41f * Mathf.Sin(frame.Elapsed * 6.7f) : 0;
@@ -45,7 +45,7 @@ namespace CharacterStudio
                 float strength = frame.Talking(role) ? .72f : .91f;
                 if (frame.Talking(role) && mood == Emotion.Surprise)
                     strength *= 1 - .8f * Mathf.SmoothStep(0, 1, frame.Elapsed - .65f);
-                Expression = _face.Express(mood, strength, dt);
+                Expression = _face.Express(mood, strength * actor.Expressiveness, dt * actor.Tempo);
                 Mouth = frame.Talking(role) ? speech : default;
                 actor.Rig.Apply(Motion, 0, Expression, Mouth);
             }
@@ -158,6 +158,7 @@ namespace CharacterStudio
             if (sampleTime.HasValue) Position = Mathf.Clamp(sampleTime.Value, 0, Timeline.Duration);
             else Advance(dt);
             var frame = Frame;
+            _source.pitch = frame.Talking(Role.First) ? first.Pitch : second.Pitch;
             var mouth = Speech(frame);
             // Снимаем обе цели до поворота голов, чтобы порядок обновления лиц не влиял на взгляд.
             var direction = second.Rig.CurrentEyes - first.Rig.CurrentEyes;

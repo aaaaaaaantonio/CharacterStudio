@@ -8,7 +8,7 @@ namespace CharacterStudio
         public const float Width = 390;
         public static float Scale => Mathf.Min(Screen.width / 930f, Screen.height / 728f, 1.65f);
         private static readonly string[] Groups = { "Овал", "Подбородок", "Скулы", "Глаза", "Нос", "Губы", "Лоб", "Уши", "Цвета" };
-        private static readonly string[] Channels = { "Тон кожи", "Волосы", "Глаза" };
+        private static readonly string[] Channels = { "Кожа", "Волосы", "Глаза", "Одежда" };
         private Vector2 _press;
         private float _initialYaw, _thumbStart, _pressX;
         private bool _grabbedThumb;
@@ -61,7 +61,7 @@ namespace CharacterStudio
             var e = Event.current;
             if (e.type == EventType.KeyDown || e.type == EventType.KeyUp)
             {
-                if (!LibraryKey(viewer, e) && !ToolsKey(viewer, e) && viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift))
+                if (!ColorKey(viewer, e) && !LibraryKey(viewer, e) && !ToolsKey(viewer, e) && viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift))
                 {
                     StopInput(viewer);
                     GUIUtility.hotControl = 0;
@@ -85,7 +85,7 @@ namespace CharacterStudio
                     ConversationControls(viewer, viewer.Conversation, w + Width, h);
                     return;
                 }
-                if (e.type == EventType.MouseDown) _entry = null;
+                if (e.type == EventType.MouseDown) { _entry = null; _field = -1; }
                 Portrait(viewer, w, h);
                 if (viewer.CheckOpen) CheckPortrait(viewer, w, h);
                 else if (viewer.OptionsOpen) Options(viewer, w, h);
@@ -169,7 +169,7 @@ namespace CharacterStudio
             {
                 if (!viewer.Comparing)
                 {
-                    viewer.CheckOpen = viewer.OptionsOpen = viewer.LibraryOpen = false;
+                    viewer.ClothesOpen = viewer.BodyOpen = viewer.DetailsOpen = viewer.CheckOpen = viewer.OptionsOpen = viewer.LibraryOpen = false;
                     viewer.Sculpting = !viewer.Sculpting;
                     viewer.DialoguePanel = false;
                 }
@@ -196,6 +196,22 @@ namespace CharacterStudio
                 if (viewer.CheckOpen) viewer.Comparing = false;
                 viewer.OpenCheck();
             }
+            var details = new Rect(22, 266, 178, 39);
+            if (Button(details, viewer.DetailsOpen ? "К лицу    J" : "Детали    J",
+                viewer.DetailsOpen ? Gold : Ink, viewer.DetailsOpen ? Ink : Paper) && !viewer.Comparing)
+                viewer.DetailsOpen = !viewer.DetailsOpen;
+            var body = new Rect(22, 313, 178, 39);
+            if (Button(body, viewer.BodyOpen ? "К лицу    B" : "Телосложение    B",
+                viewer.BodyOpen ? Gold : Ink, viewer.BodyOpen ? Ink : Paper) && !viewer.Comparing) viewer.BodyOpen = !viewer.BodyOpen;
+            var clothes = new Rect(22, 360, 178, 39);
+            if (Button(clothes, viewer.ClothesOpen ? "К лицу    G" : "Стиль    G",
+                viewer.ClothesOpen ? Gold : Ink, viewer.ClothesOpen ? Ink : Paper) && !viewer.Comparing) viewer.ClothesOpen = !viewer.ClothesOpen;
+            var movement = new Rect(22, 407, 178, 39);
+            if (Button(movement, viewer.MovementOpen ? "К лицу    K" : "Движение    K",
+                viewer.MovementOpen ? Gold : Ink, viewer.MovementOpen ? Ink : Paper) && !viewer.Comparing) viewer.MovementOpen = !viewer.MovementOpen;
+            var family = new Rect(22, 454, 178, 39);
+            if (Button(family, viewer.FamilyOpen ? "К лицу    N" : "Сходство    N",
+                viewer.FamilyOpen ? Gold : Ink, viewer.FamilyOpen ? Ink : Paper) && !viewer.Comparing) viewer.FamilyOpen = !viewer.FamilyOpen;
             float x = w / 2 - 234, y = h - 98;
             Fill(new Rect(x, y, 468, 78), Ink, 14);
             bool front = Mathf.Abs(viewer.Yaw) < .1f;
@@ -212,7 +228,9 @@ namespace CharacterStudio
             Text(new Rect(x, y + 46, 468, 26), hint, _hint, Paper);
 
             var stage = new Rect(0, 76, w, h - 178);
-            bool inside = stage.Contains(e.mousePosition) && !shapeButton.Contains(e.mousePosition) && !options.Contains(e.mousePosition) && !check.Contains(e.mousePosition) && !library.Contains(e.mousePosition) &&
+            bool inside = stage.Contains(e.mousePosition) && !movement.Contains(e.mousePosition) &&
+                !family.Contains(e.mousePosition) && !clothes.Contains(e.mousePosition) &&
+                !body.Contains(e.mousePosition) && !details.Contains(e.mousePosition) && !shapeButton.Contains(e.mousePosition) && !options.Contains(e.mousePosition) && !check.Contains(e.mousePosition) && !library.Contains(e.mousePosition) &&
                 !new Rect(zoomX, zoomY, 166, 48).Contains(e.mousePosition);
             var screen = new Vector2(e.mousePosition.x * Scale, Screen.height - e.mousePosition.y * Scale);
             int id = GUIUtility.GetControlID(FocusType.Passive, stage);
@@ -290,6 +308,11 @@ namespace CharacterStudio
             float y = Mathf.Max(0, (height - 820) * .5f);
             float bottom = height - y;
             bool dialogue = viewer.DialoguePanel;
+            bool body = viewer.BodyOpen, clothes = viewer.ClothesOpen;
+            bool details = viewer.DetailsOpen;
+            bool family = viewer.FamilyOpen, movement = viewer.MovementOpen;
+            bool extra = details || body || clothes || family || movement;
+            bool colors = !dialogue && !extra && viewer.Group == PortraitFraming.Colors;
             Text(new Rect(x, y + 15, 135, 22), "ВНЕШНОСТЬ", _small, Pine);
             bool active = GUI.enabled;
             var back = new Rect(x + 154, y + 10, 87, 30);
@@ -299,19 +322,36 @@ namespace CharacterStudio
             GUI.enabled = active && !viewer.Comparing && viewer.Face.CanRedo;
             if (Button(forward, "Вперёд", Stone, GUI.enabled ? Pine : Muted)) viewer.Face.Redo();
             GUI.enabled = active;
-            Text(new Rect(x, y + 44, 225, 40), dialogue ? "Диалог" : "Черты лица", _title, Ink);
-            if (Button(new Rect(x + 218, y + 45, 120, 38), dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
-                viewer.DialoguePanel = !dialogue;
+            Text(new Rect(x, y + 44, 225, 40), family ? "Сходство" : movement ? "Движение" :
+                body ? "Фигура" : clothes ? "Стиль" : details ? "Детали" : dialogue ? "Диалог" : colors ? "Палитра RGB" : "Черты лица", _title, Ink);
+            if (Button(new Rect(x + 218, y + 45, 120, 38), colors || extra ? "К лицу" : dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
+            {
+                if (extra) { viewer.MovementOpen = viewer.FamilyOpen = viewer.BodyOpen = viewer.ClothesOpen = viewer.DetailsOpen = false; viewer.Group = 0; }
+                else if (colors) viewer.Group = 0;
+                else viewer.DialoguePanel = !dialogue;
+            }
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && !viewer.Comparing;
             if (dialogue) DialogueTab(viewer, x, y);
+            else if (family) Family(viewer, x, y);
+            else if (movement) Movement(viewer, x, y);
+            else if (body) Body(viewer, x, y, bottom);
+            else if (clothes) Clothes(viewer, x, y);
+            else if (details) Details(viewer, x, y, bottom);
+            else if (colors) Palette(viewer, x, y);
             else Traits(viewer, x, y, bottom);
             GUI.enabled = enabled;
             string tip = viewer.Comparing ? "Правки сохранены в черновике" :
                 back.Contains(Event.current.mousePosition) ? "Ctrl + Z    Отменить правку внешности" :
                 forward.Contains(Event.current.mousePosition) ? "Ctrl + Y    Повторить правку внешности" :
                 dialogue ? "Мимика не меняет форму лица" :
-                viewer.Group == PortraitFraming.Colors ? "Кнопка «Сброс» возвращает исходный цвет" :
+                family ? "V    Закрепить группы черт" :
+                movement ? "Настройки сохраняются вместе с образом" :
+                clothes ? "G    Вернуться к лицу" :
+                body ? "Повторный щелчок по шагу ставит паузу" :
+                colors ? (_field == 3 ? "Шесть цифр HEX    ·    Enter подтверждает" :
+                _field >= 0 ? "Число от 0 до 255    ·    Enter подтверждает" :
+                "Щёлкните по числу или коду HEX для ввода") :
                 _entry != null ? "Введите от −100 до 100     Enter — готово" :
                 _selected != null ? "Стрелки   ·   Enter — число   ·   Клик — сброс" :
                 "Нажмите на число для сброса одной черты";
@@ -333,6 +373,7 @@ namespace CharacterStudio
                 else viewer.Face.Reset();
             }
             Fill(new Rect(x, bottom - 82, 338, 1), Line);
+            GUI.enabled = GUI.enabled && !viewer.Fitting;
             if (Button(new Rect(x + 154, bottom - 65, 184, 44), "Применить", Pine, Paper)) Finish(viewer, true);
             GUI.enabled = enabled;
             if (Button(new Rect(x, bottom - 65, 144, 44), "Отмена   Esc", Stone, Ink)) Finish(viewer, false);
@@ -349,11 +390,6 @@ namespace CharacterStudio
             }
             float row = y + 224;
             float space = bottom - row - 174;
-            if (viewer.Group == PortraitFraming.Colors)
-            {
-                Palette(viewer, x, row, space);
-                return;
-            }
             int count = 0;
             foreach (var t in viewer.Face.Traits) if (t.Group == viewer.Group) count++;
             if (count == 0)
@@ -364,38 +400,6 @@ namespace CharacterStudio
                 if (t.Group != viewer.Group) continue;
                 Slider(viewer.Face, t, x, row, viewer.Comparing);
                 row += pitch;
-            }
-        }
-
-        private void Palette(CharacterEditor viewer, float x, float row, float space)
-        {
-            for (int i = 0; i < Channels.Length; i++)
-            {
-                var channel = (ToneChannel)i;
-                int index = viewer.Comparing ? 0 : viewer.Face.Tone(channel);
-                float y = row + i * space / 3 + 6;
-                Text(new Rect(x, y, 108, 28), Channels[i], _label, Ink);
-                if (!viewer.Avatar.Palette.Available(channel))
-                {
-                    Text(new Rect(x + 110, y, 220, 28), "Материал недоступен", _hint, Muted);
-                    continue;
-                }
-                int label = index;
-                if (Button(new Rect(x + 263, y, 75, 28), "Сброс", Stone, Pine)) viewer.Face.SetTone(channel, 0);
-                for (int n = 1; n <= FaceProfile.ToneCount; n++)
-                {
-                    var r = new Rect(x + (n - 1) * 49, y + 38, 44, 44);
-                    bool over = GUI.enabled && r.Contains(Event.current.mousePosition);
-                    if (over) label = n;
-                    Fill(r, index == n ? Pine : over ? Gold : Line, 22);
-                    if (index == n || over) Fill(new Rect(r.x + 3, r.y + 3, 38, 38), Paper, 19);
-                    float pad = index == n || over ? 5 : 1;
-                    Fill(new Rect(r.x + pad, r.y + pad, 44 - pad * 2, 44 - pad * 2),
-                        PortraitPalette.Sample(channel, n), 22 - pad);
-                    if (GUI.Button(r, GUIContent.none, GUIStyle.none)) viewer.Face.SetTone(channel, n);
-                }
-                Text(new Rect(x + 108, y, 147, 28), PortraitPalette.Name(channel, label), _hint, Pine);
-                if (i < 2) Fill(new Rect(x, y + space / 3 - 15, 338, 1), Line);
             }
         }
 
@@ -455,11 +459,11 @@ namespace CharacterStudio
 
             Text(new Rect(x, y + 457, 95, 22), "РЕПЛИКА", _small, Pine);
             var clip = viewer.previewSpeech;
-            string time = clip == null ? "Нет аудиозаписи" : $"{viewer.SpeechPosition:F1} / {clip.length:F1} с";
+            string time = clip == null ? "А   И   У" : $"{viewer.SpeechPosition:F1} / {clip.length:F1} с";
             Text(new Rect(x + 185, y + 457, 153, 22), time, _hint, Muted);
             bool enabled = GUI.enabled;
-            GUI.enabled = enabled && clip != null;
-            if (Button(new Rect(x, y + 488, 338, 42), viewer.Speaking ? "Остановить    R" : "Произнести    R",
+            GUI.enabled = enabled;
+            if (Button(new Rect(x, y + 488, 338, 42), viewer.Speaking ? "Остановить    R" : clip == null ? "Голосовая проба    R" : "Произнести    R",
                 viewer.Speaking ? Gold : Ink, viewer.Speaking ? Ink : Paper)) viewer.ToggleSpeech();
             GUI.enabled = enabled;
             Fill(new Rect(x, y + 538, 338, 4), Line, 2);
@@ -490,6 +494,7 @@ namespace CharacterStudio
                 d.Value = _grabbedThumb
                     ? _thumbStart + (e.mousePosition.x - _pressX) * (d.Max - d.Min) / 320
                     : Mathf.Lerp(d.Min, d.Max, Mathf.InverseLerp(x + 9, x + 329, e.mousePosition.x));
+                if (Mirror(face, trait) is FaceDraft other) other.Value = d.Value;
                 if (e.type == EventType.MouseUp)
                 {
                     GUIUtility.hotControl = 0;
@@ -510,6 +515,7 @@ namespace CharacterStudio
                 {
                     face.BeginEdit();
                     d.Reset();
+                    Mirror(face, trait)?.Reset();
                     face.EndEdit();
                 }
             }

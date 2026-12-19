@@ -1,0 +1,85 @@
+#nullable enable
+using System;
+
+namespace CharacterStudio
+{
+    // Номер 0 зарезервирован за исходным предметом. Значения стабильны при расширении каталога.
+    public static class Outfit
+    {
+        public const int Group = 19;
+        public static void Attach(FaceProfile profile, bool beard)
+        {
+            void Slot(string id, string label, int limit) => profile.Define(Group, id, label, 0, limit / 8f, 8);
+            Slot("hairStyle", "Причёска", 4);
+            if (beard) Slot("beard", "Борода", 3);
+            Slot("top", "Верх", 2);
+            Slot("bottom", "Низ", 2);
+            Slot("shoes", "Обувь", 1);
+            Slot("wrist", "Браслет", 2);
+            profile.CombinationAllowed = values => values["top"] != .25f || values["wrist"] == 0;
+        }
+
+        public static int Index(FaceProfile face, string slot, bool original = false) =>
+            (int)Math.Round(face.Read(slot, original) * 8);
+
+        public static int Key(FaceProfile face, bool original) =>
+            Index(face, "hairStyle", original) | Index(face, "beard", original) << 3 |
+            Index(face, "top", original) << 6 | Index(face, "bottom", original) << 9 |
+            Index(face, "shoes", original) << 12;
+
+        private static bool Valid(FaceProfile face, string id, int index) =>
+            face.Has(id) && face.Control(id).Steps == 8 && index >= 0 && index <= 8 * face.Control(id).Max &&
+            !(id == "wrist" && index != 0 && Index(face, "top") == 2);
+
+        private static void Wear(FaceProfile face, string slot, int n)
+        {
+            face.Control(slot).Value = n / 8f;
+            if (slot == "top" && n == 2) face.Control("wrist").Value = 0;
+        }
+
+        public static bool Pick(FaceProfile face, string id, int index)
+        {
+            if (!Valid(face, id, index)) return false;
+            face.BeginEdit();
+            Wear(face, id, index);
+            face.EndEdit();
+            return true;
+        }
+
+        public static void Set(FaceProfile face, int set)
+        {
+            if ((uint)set > 2 || !face.Has("top")) return;
+            face.BeginEdit();
+            Wear(face, "top", set);
+            Wear(face, "bottom", set);
+            Wear(face, "shoes", set == 1 ? 1 : 0);
+            Wear(face, "wrist", set == 1 ? 2 : 0);
+            face.ClearTone(ToneChannel.Top);
+            face.ClearTone(ToneChannel.Bottom);
+            face.ClearTone(ToneChannel.Shoes);
+            face.ClearTone(ToneChannel.Accessory);
+            face.EndEdit();
+        }
+
+        public static bool Transfer(FaceProfile source, FaceProfile target, string slot)
+        {
+            int index = Index(source, slot);
+            if (!source.Has(slot) || !Valid(target, slot, index)) return false;
+            ToneChannel color = slot switch
+            {
+                "top" => ToneChannel.Top, "bottom" => ToneChannel.Bottom, "shoes" => ToneChannel.Shoes,
+                "wrist" => ToneChannel.Accessory, _ => ToneChannel.Hair
+            };
+            target.BeginEdit();
+            Wear(target, slot, index);
+            target.CopyTone(source, color);
+            if (slot == "hairStyle")
+            {
+                target.CopyTone(source, ToneChannel.Roots);
+                target.CopyTone(source, ToneChannel.Tips);
+            }
+            target.EndEdit();
+            return true;
+        }
+    }
+}

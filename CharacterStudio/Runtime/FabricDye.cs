@@ -1,0 +1,169 @@
+#nullable enable
+using System.Collections.Generic;
+using System.Linq;
+using UMA.CharacterSystem;
+using UnityEngine;
+
+namespace CharacterStudio
+{
+    internal sealed class FabricDye
+    {
+        private readonly SkinnedMeshRenderer _renderer;
+        private readonly List<(int slot, ToneChannel channel, Material source)> _slots = new();
+        private readonly Dictionary<ToneChannel, Material> _paint = new();
+        private readonly Transform _hand, _elbow;
+        private GameObject? _band;
+        private Mesh? _ring;
+
+        public FabricDye(DynamicCharacterAvatar model, SkinnedMeshRenderer renderer, Dictionary<string, Transform> bones)
+        {
+            _renderer = renderer;
+            _hand = bones["LeftHand"];
+            _elbow = bones["LeftForeArm"];
+            var mesh = renderer.sharedMesh;
+            var materials = renderer.sharedMaterials.ToList();
+            var zones = new ToneChannel[mesh.vertexCount];
+            foreach (var slot in model.umaRecipe.GetAllSlots())
+            {
+                if (slot == null || slot.asset == null || slot.asset.meshData == null) continue;
+                string id = slot.slotName.ToLowerInvariant();
+                if (id.StartsWith("male_")) id = id.Substring(5);
+                ToneChannel channel;
+                if (id.StartsWith("shoe")) channel = ToneChannel.Shoes;
+                else if (id.StartsWith("tights") || id.StartsWith("shorts") || id.Contains("pants")) channel = ToneChannel.Bottom;
+                else if (id.StartsWith("tshirt") || id.StartsWith("hoodie") || id.StartsWith("sportswear")) channel = ToneChannel.Top;
+                else continue;
+                int end = Mathf.Min(zones.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
+                for (int i = Mathf.Max(slot.vertexOffset, 0); i < end; i++) zones[i] = channel;
+            }
+            // Атлас одежды может объединить три предмета. Небольшой припуск на нижнем крае
+            // верха не даёт поясу выступать при сгибе. Исходная сетка UMA остаётся общей.
+            var baked = new Mesh();
+            renderer.BakeMesh(baked);
+            var positions = baked.vertices;
+            Object.Destroy(baked);
+            var vertices = mesh.vertices;
+            var normals = mesh.normals;
+            float hip = bones["Hips"].position.y;
+            float floor = model.transform.position.y;
+            for (int i = 0; i < vertices.Length && i < normals.Length; i++)
+            {
+                float y = renderer.transform.TransformPoint(positions[i]).y;
+                if (zones[i] == ToneChannel.Top)
+                    vertices[i] += normals[i] * (.014f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .012f) / .16f));
+                if (zones[i] == ToneChannel.Bottom && y < floor + .27f)
+                    vertices[i] -= normals[i] * (.011f * Mathf.Clamp01((floor + .27f - y) / .13f));
+            }
+            mesh.vertices = vertices;
+            // Работаем на копии, созданной для индивидуальной окраски глаз.
+            int count = mesh.subMeshCount;
+            for (int i = 0; i < count; i++)
+            {
+                int[] tri = mesh.GetTriangles(i);
+                if (tri.Length == 0 || !tri.Any(v => zones[v] >= ToneChannel.Top)) continue;
+                var partitions = new SortedDictionary<ToneChannel, List<int>>();
+                for (int j = 0; j < tri.Length; j += 3)
+                {
+                    var c = zones[tri[j]];
+                    if (!partitions.TryGetValue(c, out var part)) partitions.Add(c, part = new List<int>());
+                    part.Add(tri[j]);
+                    part.Add(tri[j+1]);
+                    part.Add(tri[j+2]);
+                }
+                bool first = true;
+                foreach (var pair in partitions)
+                {
+                    int n = i;
+                    if (!first)
+                    {
+                        n = materials.Count;
+                        materials.Add(materials[i]);
+                        mesh.subMeshCount = n + 1;
+                    }
+                    if (partitions.Count > 1) mesh.SetTriangles(pair.Value, n, false);
+                    if (pair.Key >= ToneChannel.Top) _slots.Add((n, pair.Key, materials[i]));
+                    first = false;
+                }
+            }
+            renderer.sharedMaterials = materials.ToArray();
+        }
+
+        private Material Colorize(ToneChannel channel, int color)
+        {
+            if (!_paint.TryGetValue(channel, out var material))
+            {
+                material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                material.SetFloat("_Cull", 0);
+                material.SetFloat("_Smoothness", channel == ToneChannel.Accessory ? .54f : .23f);
+                _paint.Add(channel, material);
+            }
+            material.color = PortraitPalette.Unpack(color);
+            return material;
+        }
+
+        public bool Available(ToneChannel channel) => channel == ToneChannel.Accessory || _slots.Any(s => s.channel == channel);
+
+        public void Apply(FaceProfile profile, bool original)
+        {
+            var materials = _renderer.sharedMaterials;
+            foreach (var (slot, channel, source) in _slots)
+            {
+                int rgb = profile.Rgb(channel);
+                materials[slot] = original || rgb < 0 ? source : Colorize(channel, rgb);
+            }
+            _renderer.sharedMaterials = materials;
+            int width = Outfit.Index(profile, "wrist", original);
+            if (_band != null) _band.SetActive(width != 0);
+            if (width == 0) return;
+            if (_band == null)
+            {
+                _band = new GameObject("Studio bracelet") { layer = _renderer.gameObject.layer };
+                _band.transform.SetParent(_elbow, false);
+                _ring = Ring();
+                _band.AddComponent<MeshFilter>().sharedMesh = _ring;
+                _band.AddComponent<MeshRenderer>();
+            }
+            int accent = profile.Rgb(ToneChannel.Accessory);
+            _band.GetComponent<MeshRenderer>().sharedMaterial = Colorize(ToneChannel.Accessory, accent < 0 ? 0xC49558 : accent);
+            _band.transform.localScale = new Vector3(.041f, width == 1 ? .009f : .023f, .041f);
+            PlaceBand();
+        }
+
+        public void PlaceBand()
+        {
+            if (_band == null || !_band.activeSelf) return;
+            var axis = (_hand.position - _elbow.position).normalized;
+            _band.transform.position = _hand.position - axis * .043f;
+            _band.transform.up = axis;
+        }
+
+        private static Mesh Ring()
+        {
+            const int count = 32;
+            var points = new Vector3[count * 4];
+            var indices = new List<int>();
+            for (int i = 0; i < count; i++)
+            {
+                float angle = 2 * Mathf.PI * i / count;
+                Vector3 p = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+                for (int k = 0; k < 4; k++)
+                {
+                    int a = i * 4 + k, b = i * 4 + (k + 1) % 4;
+                    points[a] = p * (k < 2 ? 1 : .9f) + Vector3.up * (k == 1 || k == 2 ? .5f : -.5f);
+                    int c = (a + 4) % points.Length, d = (b + 4) % points.Length;
+                    indices.AddRange(new[] { a,b,c,b,d,c });
+                }
+            }
+            var ring = new Mesh { vertices = points, triangles = indices.ToArray() };
+            ring.RecalculateNormals();
+            return ring;
+        }
+
+        public void Release()
+        {
+            foreach (var material in _paint.Values) Object.Destroy(material);
+            if (_ring != null) Object.Destroy(_ring);
+            if (_band != null) Object.Destroy(_band);
+        }
+    }
+}

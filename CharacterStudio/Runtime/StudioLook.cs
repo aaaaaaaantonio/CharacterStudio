@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace CharacterStudio
 {
@@ -18,6 +19,8 @@ namespace CharacterStudio
         public int version;
         public string model = "", title = "", thumbnail = "";
         public string skin = "", hair = "", eyes = "";
+        public string rightEye = "", lips = "", shadow = "", blush = "", roots = "", tips = "", brows = "";
+        public string top = "", bottom = "", shoes = "", accessory = "";
         public Field[] shape = Array.Empty<Field>();
         private static readonly string[] Skin = { "base", "porcelain", "peach", "sand", "olive", "bronze", "chestnut", "ebony" };
         private static readonly string[] Hair = { "base", "graphite", "chocolate", "chestnut", "copper", "ashbrown", "wheat", "ash" };
@@ -25,30 +28,38 @@ namespace CharacterStudio
 
         public static StudioLook Capture(FaceProfile profile, string model, string title)
         {
+            string Code(ToneChannel channel, string[]? ids = null)
+            {
+                int rgb = profile.Rgb(channel);
+                return rgb >= 0 ? "#" + rgb.ToString("X6") : ids != null ? ids[profile.Tone(channel)] : "base";
+            }
             var result = new StudioLook
             {
-                version = 1, title = title.Trim(), model = model,
-                skin = Skin[profile.Tone(ToneChannel.Skin)],
-                hair = Hair[profile.Tone(ToneChannel.Hair)],
-                eyes = Eyes[profile.Tone(ToneChannel.Eyes)],
-                shape = new Field[profile.Traits.Count]
+                version = 2, title = title.Trim(), model = model,
+                skin = Code(ToneChannel.Skin, Skin), hair = Code(ToneChannel.Hair, Hair), eyes = Code(ToneChannel.Eyes, Eyes),
+                rightEye = Code(ToneChannel.RightEye), lips = Code(ToneChannel.Lips), shadow = Code(ToneChannel.Shadow),
+                blush = Code(ToneChannel.Blush), roots = Code(ToneChannel.Roots), tips = Code(ToneChannel.Tips),
+                brows = Code(ToneChannel.Brows), top = Code(ToneChannel.Top), bottom = Code(ToneChannel.Bottom),
+                shoes = Code(ToneChannel.Shoes), accessory = Code(ToneChannel.Accessory),
+                shape = new Field[profile.All.Count]
             };
             for (int i = 0; i < result.shape.Length; i++)
             {
-                var t = profile.Traits[i];
+                var t = profile.All[i];
                 result.shape[i] = new Field { id = t.Id, value = t.Draft.Value };
             }
             Array.Sort(result.shape, (a, b) => string.CompareOrdinal(a.id, b.id));
             return result;
         }
 
-        public bool ValidHeader => version == 1 && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
+        public bool ValidHeader => (version == 1 || version == 2) && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
             !string.IsNullOrWhiteSpace(title) && title.Length <= 32 && !Array.Exists(title.ToCharArray(), char.IsControl) &&
             shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536;
 
         public bool Apply(FaceProfile profile, string expected, int group = -1)
         {
-            if (!ValidHeader || model != expected || group < -1 || group > 8 || shape.Length != profile.Traits.Count)
+            var expectedFields = version == 1 ? profile.Traits : profile.All;
+            if (!ValidHeader || model != expected || group < -1 || group > 64 || shape.Length != expectedFields.Count)
                 return false;
             var values = new Dictionary<string, float>(StringComparer.Ordinal);
             foreach (var field in shape)
@@ -56,18 +67,31 @@ namespace CharacterStudio
                 if (field == null || string.IsNullOrEmpty(field.id) || !float.IsFinite(field.value) ||
                     !values.TryAdd(field.id, field.value)) return false;
             }
-            foreach (var trait in profile.Traits)
-                if (!values.TryGetValue(trait.Id, out float value) || value < trait.Draft.Min || value > trait.Draft.Max)
+            foreach (var trait in expectedFields)
+                if (!values.TryGetValue(trait.Id, out float value) || value < trait.Draft.Min || value > trait.Draft.Max ||
+                    trait.Draft.Steps > 0 && value * trait.Draft.Steps % 1 != 0)
                     return false;
-            int s = Array.IndexOf(Skin, skin), h = Array.IndexOf(Hair, hair), e = Array.IndexOf(Eyes, eyes);
-            if (s < 0 || h < 0 || e < 0) return false;
+            if (version == 2 && profile.CombinationAllowed != null && !profile.CombinationAllowed(values)) return false;
+            int Decode(string? code, string[]? ids = null)
+            {
+                if (code != null && code.Length == 7 && code[0] == '#' &&
+                    int.TryParse(code.Substring(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
+                    return FaceProfile.FirstRgb + rgb;
+                if (ids != null) return Array.IndexOf(ids, code);
+                return version == 1 || code == "base" ? 0 : -1;
+            }
+            int[] tones = { Decode(skin, Skin), Decode(hair, Hair), Decode(eyes, Eyes), Decode(rightEye),
+                Decode(lips), Decode(shadow), Decode(blush), Decode(roots), Decode(tips), Decode(brows),
+                Decode(top), Decode(bottom), Decode(shoes), Decode(accessory) };
+            if (Array.Exists(tones, value => value < 0)) return false;
 
             // Все поля проверены до начала единого шага, включая частичную загрузку.
             profile.EndEdit();
             profile.BeginEdit();
-            foreach (var trait in profile.Traits)
-                if (group == -1 || group == trait.Group) trait.Draft.Value = values[trait.Id];
-            if (group == -1 || group == 8) profile.RestoreTones(s, h, e);
+            foreach (var trait in profile.All)
+                if (group == -1 || group == trait.Group) trait.Draft.Value =
+                    values.TryGetValue(trait.Id, out float restored) ? restored : trait.Draft.Original;
+            if (group == -1 || group == 8) profile.RestoreTones(tones);
             profile.EndEdit();
             return true;
         }

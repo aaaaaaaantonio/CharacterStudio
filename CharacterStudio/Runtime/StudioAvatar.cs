@@ -20,12 +20,24 @@ namespace CharacterStudio
         public Transform Root => _avatar.transform;
         private UMAPreset? _preset;
         private float _cheekLift;
+        private readonly FacialDetails _detail = new();
+        internal float Expressiveness { get; private set; } = 1;
+        internal float Tempo { get; private set; } = 1;
+        internal float IdleRate { get; private set; } = 1;
+        internal float Pitch { get; private set; } = 1;
         public SkinnedMeshRenderer Skin { get; }
         public Transform Head { get; }
         public Transform Hips { get; }
         public FaceRig Rig => _rig;
+        internal BodyPose Body { get; }
         private PortraitPalette? _palette;
-        internal PortraitPalette Palette => _palette ??= new PortraitPalette(Root);
+        internal PortraitPalette Palette => _palette ??= new PortraitPalette(Root, _avatar, _bones);
+        private FacePigment? _pigment;
+        internal void Release()
+        {
+            _palette?.Release();
+            _pigment?.Release();
+        }
         internal Vector3 Landmark(string name, Vector3 fallback) =>
             _bones.TryGetValue(name, out var bone) ? bone.position : Head.position + Root.rotation * fallback;
 
@@ -43,6 +55,7 @@ namespace CharacterStudio
             Hips = _bones["Hips"];
             Skin = avatar.GetComponentInChildren<SkinnedMeshRenderer>();
             _rig = new FaceRig(Root, _bones);
+            Body = new BodyPose(this, _bones);
         }
 
         // После применения DNA руки возвращаются в Т-позу. Для отдельного портрета опускаем плечи.
@@ -59,8 +72,15 @@ namespace CharacterStudio
             Lower("Right", 1);
         }
 
-        public FaceProfile Profile(UMAPreset preset) => new(preset.Definition.Dna
-            .Where(d => _dna.ContainsKey(d.Name)).ToDictionary(d => d.Name, d => d.Value));
+        public FaceProfile Profile(UMAPreset preset)
+        {
+            var genes = preset.Definition.Dna.Where(d => _dna.ContainsKey(d.Name)).ToDictionary(d => d.Name, d => d.Value);
+            var result = new FaceProfile(genes);
+            StudioSettings.Attach(result, genes);
+            Outfit.Attach(result, preset.Definition.Wardrobe.Any(w => w.StartsWith("Beard_", StringComparison.Ordinal)));
+
+            return result;
+        }
 
         public void Show(bool visible)
         {
@@ -76,7 +96,17 @@ namespace CharacterStudio
 
         public void Apply(UMAPreset preset, FaceProfile face, bool original)
         {
+            Expressiveness = .37f + 1.26f * face.Read("expressive", original);
+            Tempo = .42f + 1.16f * face.Read("response", original);
+            IdleRate = .55f + .9f * face.Read("idle", original);
+            Pitch = Mathf.Pow(2, (face.Read("pitch", original) - .5f) * .8f);
             Palette.Apply(face, original);
+            if (_pigment == null)
+            {
+                _pigment = new FacePigment(this);
+                _pigment.Create();
+            }
+            _pigment.Apply(face, original);
             bool changed = _preset != preset;
             if (changed)
             {
@@ -93,6 +123,12 @@ namespace CharacterStudio
                 if (trait.Id == "cheekHeight") lift = (value - .5f) * .009f;
                 else changed |= Set(trait.Id, value);
             }
+            foreach (var t in face.All)
+            {
+                if (t.Group < StudioSettings.Frame || t.Group > StudioSettings.Limbs || t.Id == "posture") continue;
+                changed |= Set(t.Id, original ? t.Draft.Original : t.Draft.Value);
+            }
+            changed |= _detail.Read(face, original);
             if (!changed && _cheekLift == lift) return;
 
             // Все правки кадра попадают в один пересчёт. Смещения мимики в базу не входят.
@@ -106,7 +142,9 @@ namespace CharacterStudio
                 _bones["LeftCheek"].position += Root.up * lift;
                 _bones["RightCheek"].position += Root.up * lift;
             }
+            _detail.Apply(_bones, Root);
             _rig.Capture();
+            Body.Capture();
             ShapeApplied?.Invoke();
         }
     }

@@ -8,7 +8,7 @@ namespace CharacterStudio
     public partial class CharacterEditor
     {
         public PortraitLightMode LightMode { get; set; }
-        public bool CheckOpen { get; set; }
+        public bool CheckOpen { get => Page == StudioPage.Check; set => SetPage(StudioPage.Check, value); }
         public bool HidePanel { get; set; }
         public bool PreviewPlaying { get; set; }
         public float PoseTime { get; set; }

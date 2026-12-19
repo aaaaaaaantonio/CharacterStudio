@@ -54,16 +54,16 @@ namespace CharacterStudio
                 }
                 return true;
             }
-            if (viewer.Comparing || viewer.CheckOpen || viewer.OptionsOpen || viewer.LibraryOpen || viewer.DialoguePanel || e.type != EventType.KeyDown ||
+            if (viewer.Comparing || viewer.ClothesOpen || viewer.CheckOpen || viewer.OptionsOpen || viewer.LibraryOpen || viewer.DialoguePanel || e.type != EventType.KeyDown ||
                 e.control || e.command || GUIUtility.hotControl != 0) return false;
             var key = e.keyCode;
             bool confirm = key == KeyCode.Return || key == KeyCode.KeypadEnter;
             if (_entry == null && !confirm && key != KeyCode.LeftArrow && key != KeyCode.RightArrow &&
                 key != KeyCode.UpArrow && key != KeyCode.DownArrow) return false;
             FaceProfile.Trait? active = null, previous = null, next = null, first = null;
-            foreach (var t in viewer.Face.Traits)
+            foreach (var t in viewer.Face.All)
             {
-                if (t.Group != viewer.Group) continue;
+                if (t.Group != viewer.ActiveGroup) continue;
                 first ??= t;
                 if (active != null) { next = t; break; }
                 if (_selected == null || t.Id == _selected) active = t;
@@ -76,7 +76,7 @@ namespace CharacterStudio
             {
                 if (confirm)
                 {
-                    if (int.TryParse(_entry, out int value)) FaceSculpt.SetAmount(viewer.Face, active.Draft, value);
+                    if (int.TryParse(_entry, out int value)) FaceSculpt.SetAmount(viewer.Face, active.Draft, value, Mirror(viewer.Face, active));
                     _entry = null;
                 }
                 else if (key == KeyCode.Escape) { _entry = null; _escapeHeld = true; }
@@ -93,7 +93,7 @@ namespace CharacterStudio
             {
                 var d = active.Draft;
                 int step = (key == KeyCode.RightArrow ? 1 : -1) * (e.shift ? 1 : 5);
-                FaceSculpt.SetAmount(viewer.Face, d, FaceSculpt.Amount(d, d.Value) + step);
+                FaceSculpt.SetAmount(viewer.Face, d, FaceSculpt.Amount(d, d.Value) + step, Mirror(viewer.Face, active));
             }
             return true;
         }

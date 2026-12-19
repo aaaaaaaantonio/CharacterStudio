@@ -1,0 +1,92 @@
+#nullable enable
+namespace CharacterStudio
+{
+    // Эти параметры дополняют исходную форму. Все они участвуют в одной истории.
+    public static class StudioSettings
+    {
+        public const int Contour = 9, Asymmetry = 10, Skin = 11, Makeup = 12, Iris = 13, Hair = 14, Marks = 15;
+
+        public static void ClearMakeup(FaceProfile profile)
+        {
+            profile.EndEdit();
+            profile.BeginEdit();
+            foreach (var t in profile.All) if (t.Group == Makeup) t.Draft.Reset();
+            profile.ClearTone(ToneChannel.Lips);
+            profile.ClearTone(ToneChannel.Shadow);
+            profile.ClearTone(ToneChannel.Blush);
+            profile.EndEdit();
+        }
+
+        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21;
+
+        public static void Attach(FaceProfile profile) => Attach(profile, null);
+
+        public static void Attach(FaceProfile profile, System.Collections.Generic.IReadOnlyDictionary<string, float>? genes)
+        {
+            void Define(int group, string key, string label, float value = .5f) =>
+                profile.Define(group, key, label, value);
+            Define(Contour, "bridge", "Высота переносицы");
+            Define(Contour, "tipLift", "Высота кончика носа");
+            Define(Contour, "lipBow", "Изгиб верхней губы");
+            Define(Contour, "chinTaper", "Контур подбородка");
+            Define(Contour, "outerLids", "Внешний угол глаз");
+            Define(Contour, "highCheek", "Контур скул");
+            Define(Asymmetry, "leftBrow", "Левая бровь");
+            Define(Asymmetry, "rightBrow", "Правая бровь");
+            Define(Asymmetry, "leftCorner", "Левый угол рта");
+            Define(Asymmetry, "rightCorner", "Правый угол рта");
+            Define(Asymmetry, "leftCheek", "Левая скула");
+            Define(Asymmetry, "rightCheek", "Правая скула");
+            Define(Skin, "warmth", "Подтон кожи");
+            Define(Skin, "lightness", "Светлота");
+            Define(Skin, "matte", "Матовость");
+            Define(Skin, "freckles", "Веснушки", 0);
+            Define(Skin, "blemish", "Родинка", 0);
+            Define(Makeup, "lipColor", "Градиент помады");
+            Define(Makeup, "lipPigment", "Помада", 0);
+            Define(Makeup, "blush", "Румяна", 0);
+            Define(Makeup, "eyeShadow", "Тени", 0);
+            Define(Makeup, "liner", "Подводка", 0);
+            Define(Iris, "rightIris", "Яркость правой радужки");
+            Define(Iris, "irisRing", "Ободок радужки");
+            Define(Iris, "irisFibre", "Рисунок радужки");
+            Define(Iris, "catchLight", "Блик");
+            Define(Hair, "roots", "Затемнение корней");
+            Define(Hair, "tips", "Светлота кончиков");
+            Define(Hair, "hairShine", "Блеск волос");
+            Define(Hair, "browAngle", "Изгиб бровей");
+            Define(Hair, "lash", "Густота ресниц", 0);
+            Define(Marks, "scar", "Шрам на скуле", 0);
+            Define(Marks, "spot", "Родимое пятно", 0);
+            Define(Marks, "decal", "Метка на щеке", 0);
+            Define(Marks, "decalX", "По горизонтали");
+            Define(Marks, "decalY", "По вертикали");
+            Define(Marks, "decalSize", "Размер метки");
+            void Dna(int group, string id, string label, float span) =>
+                profile.Define(group, id, label, genes != null && genes.TryGetValue(id, out float value) ? value : .5f, span);
+            Dna(Frame, "height", "Рост", .16f);
+            Dna(Frame, "neckThickness", "Толщина шеи", .12f);
+            Dna(Frame, "legSeparation", "Постановка ног", .12f);
+            Dna(Frame, "waist", "Талия", .13f);
+            Define(Frame, "posture", "Осанка");
+            Dna(Build, "upperMuscle", "Мышцы плечевого пояса", .2f);
+            Dna(Build, "lowerMuscle", "Мышцы ног", .18f);
+            Dna(Build, "upperWeight", "Объём торса", .17f);
+            Dna(Build, "lowerWeight", "Объём бёдер", .16f);
+            Dna(Build, "belly", "Живот", .14f);
+            Dna(Build, "legsSize", "Объём ног", .16f);
+            Dna(Limbs, "armLength", "Длина плеча", .15f);
+            Dna(Limbs, "armWidth", "Объём рук", .16f);
+            Dna(Limbs, "forearmLength", "Длина предплечья", .12f);
+            Dna(Limbs, "forearmWidth", "Объём предплечья", .15f);
+            Dna(Limbs, "handsSize", "Размер кистей", .13f);
+            Dna(Limbs, "feetSize", "Размер стоп", .11f);
+            Define(Movement, "idle", "Покой");
+            Define(Movement, "walk", "Походка");
+            Define(Movement, "expressive", "Выразительность");
+            Define(Movement, "response", "Темп реакции");
+            Define(Movement, "pitch", "Высота голоса");
+            Define(Age, "age", "Зрелость лица", 0);
+        }
+    }
+}

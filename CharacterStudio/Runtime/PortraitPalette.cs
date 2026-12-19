@@ -46,26 +46,105 @@ namespace CharacterStudio
             }
         };
 
-        public static string Name(ToneChannel channel, int index) =>
-            index == 0 ? "Исходный" : Shades[(int)channel][index - 1].Name;
-        public static Color Sample(ToneChannel channel, int index) => Shades[(int)channel][index - 1].Chip;
-
         private readonly List<(Renderer renderer, int slot, Material material, ToneChannel channel)> _slots = new();
         private readonly MaterialPropertyBlock _block = new();
-        private readonly int[] _current = { -1, -1, -1 };
+        private static readonly string[] Settings =
+        {
+            "warmth", "lightness", "matte", "irisRing", "irisFibre", "catchLight", "roots", "tips", "hairShine", "rightIris"
+        };
+        private readonly int[] _colors = new int[14];
+        private readonly float[] _settings = new float[Settings.Length];
+        private readonly int[] _base = { 0xDAAC92, 0x533930, 0x665039, 0, 0xAC3A4C, 0x684357, 0xCA6659, 0x33231D, 0x7A5B3E, 0x4A3429, 0x77A4A1, 0x3D535D, 0xB7ABA1, 0xC49558 };
+        private bool _ready;
+        private Mesh? _eyeMesh;
+        private readonly FabricDye? _dye;
+        private int _wrist;
 
-        public PortraitPalette(Transform root)
+        public void Release()
+        {
+            _dye?.Release();
+            if (_eyeMesh != null) Object.Destroy(_eyeMesh);
+        }
+
+        // Разделяем только треугольники глаз. Скелет, веса и координаты текстур остаются общими.
+        private int SplitEyes(SkinnedMeshRenderer renderer, Transform root)
+        {
+            var materials = renderer.sharedMaterials;
+            int index = System.Array.FindIndex(materials, m => m != null && m.shader.name == "UMA/URP/Eye Iris");
+            if (index < 0 || !renderer.sharedMesh.isReadable || renderer.sharedMesh.subMeshCount != materials.Length)
+                return -1;
+            var baked = new Mesh();
+            renderer.BakeMesh(baked);
+            var vertices = baked.vertices;
+            Object.Destroy(baked);
+            var triangles = renderer.sharedMesh.GetTriangles(index);
+            var left = new List<int>();
+            var right = new List<int>();
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                float x = root.InverseTransformPoint(renderer.transform.TransformPoint(vertices[triangles[i]])).x;
+                var list = x > 0 ? right : left;
+                list.Add(triangles[i]);
+                list.Add(triangles[i + 1]);
+                list.Add(triangles[i + 2]);
+            }
+            if (left.Count == 0 || right.Count == 0) return -1;
+            _eyeMesh = Object.Instantiate(renderer.sharedMesh);
+            // У двупроходных волос могут совпадать диапазоны индексов. Перестраиваем их подряд.
+            _eyeMesh.subMeshCount = 0;
+            _eyeMesh.subMeshCount = materials.Length + 1;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                if (i == index) _eyeMesh.SetTriangles(left, index, false);
+                else _eyeMesh.SetTriangles(renderer.sharedMesh.GetTriangles(i), i, false);
+            }
+            _eyeMesh.SetTriangles(right, materials.Length, false);
+            renderer.sharedMesh = _eyeMesh;
+            var copy = new List<Material>(materials) { materials[index] };
+            renderer.sharedMaterials = copy.ToArray();
+            return materials.Length;
+        }
+
+        public static Color Unpack(int rgb) => new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+        public static int Pack(Color32 c) => (c.r << 16) | (c.g << 8) | c.b;
+
+        public Color Display(FaceProfile profile, ToneChannel channel, bool original)
+        {
+            int key = original ? 0 : profile.Tone(channel);
+            if (key >= FaceProfile.FirstRgb) return Unpack(key - FaceProfile.FirstRgb);
+            if (key > 0) return Shades[(int)channel][key - 1].Chip;
+            if (channel == ToneChannel.RightEye) return Display(profile, ToneChannel.Eyes, original);
+            return Unpack(_base[(int)channel]);
+        }
+
+        private Color Tint(int i, Material material, string name, float strength)
+        {
+            int key = _colors[i];
+            if (key == 0) return material.GetColor(name);
+            if (key < FaceProfile.FirstRgb) return Shades[i][key - 1].Tint;
+            Color c = Unpack(key - FaceProfile.FirstRgb);
+            if (i == 0) return new Color(c.r / .855f, c.g / .675f, c.b / .573f);
+            return new Color(c.r * strength, c.g * strength, c.b * strength);
+        }
+
+        public PortraitPalette(Transform root, UMA.CharacterSystem.DynamicCharacterAvatar avatar, Dictionary<string, Transform> bones)
         {
             foreach (var renderer in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
+                int rightEye = SplitEyes(renderer, root);
+                if (rightEye >= 0) _dye = new FabricDye(avatar, renderer, bones);
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
                     var material = materials[i];
                     if (!material) continue;
                     ToneChannel channel;
-                    if (material.shader.name == "UMA/URP/Realistic Skin SSS") channel = ToneChannel.Skin;
-                    else if (material.shader.name == "UMA/URP/Eye Iris") channel = ToneChannel.Eyes;
+                    if (material.shader.name == "UMA/URP/Realistic Skin SSS")
+                    {
+                        channel = ToneChannel.Skin;
+                        _base[0] = Pack(material.GetColor("_Base_Color") * Unpack(0xDAAC92));
+                    }
+                    else if (material.shader.name == "UMA/URP/Eye Iris") channel = i == rightEye ? ToneChannel.RightEye : ToneChannel.Eyes;
                     else if (material.shader.name == "Shader Graphs/UMA3_HairShader_URP" ||
                         (material.name.StartsWith("UMA3_Hair_SinglePass") && material.HasProperty("_BaseColor")))
                         channel = ToneChannel.Hair;
@@ -77,58 +156,80 @@ namespace CharacterStudio
 
         public bool Available(ToneChannel channel)
         {
+            if (channel >= ToneChannel.Top) return _dye?.Available(channel) ?? false;
+            if (channel == ToneChannel.Roots || channel == ToneChannel.Tips) channel = ToneChannel.Hair;
+            else if (channel > ToneChannel.RightEye) channel = ToneChannel.Skin;
             foreach (var slot in _slots) if (slot.channel == channel) return true;
             return false;
         }
 
         public void Apply(FaceProfile profile, bool original)
         {
-            for (int i = 0; i < _current.Length; i++)
+            int wrist = Outfit.Index(profile, "wrist", original);
+            bool changed = !_ready || _wrist != wrist;
+            _wrist = wrist;
+            for (int i = 0; i < _colors.Length; i++)
             {
-                var channel = (ToneChannel)i;
-                int index = original ? 0 : profile.Tone(channel);
-                if (_current[i] == index) continue;
-                _current[i] = index;
-                foreach (var (renderer, slot, material, kind) in _slots)
+                int color = original ? 0 : profile.Tone((ToneChannel)i);
+                changed |= color != _colors[i];
+                _colors[i] = color;
+            }
+            for (int i = 0; i < _settings.Length; i++)
+            {
+                float value = profile.Has(Settings[i]) ? profile.Read(Settings[i], original) - .5f : 0;
+                changed |= _settings[i] != value;
+                _settings[i] = value;
+            }
+            if (!changed) return;
+            _ready = true;
+            _dye?.Apply(profile, original);
+            foreach (var (renderer, slot, material, channel) in _slots)
+            {
+                renderer.GetPropertyBlock(_block, slot);
+                if (channel == ToneChannel.Skin)
                 {
-                    if (kind != channel) continue;
-                    // Общие материалы не меняем. Сохраняем чужие свойства каждого подмеша.
-                    renderer.GetPropertyBlock(_block, slot);
-                    Color tint = index == 0 ? Color.white : Shades[i][index - 1].Tint;
-                    if (channel == ToneChannel.Skin)
-                    {
-                        _block.SetColor("_Base_Color", index == 0 ? material.GetColor("_Base_Color") : tint);
-                        _block.SetVector("_Smoothness_Remap", new Vector4(.14f, .49f, 0, 0));
-                        _block.SetFloat("_OilSmoothness", .56f);
-                    }
-                    else if (channel == ToneChannel.Hair)
-                    {
-                        _block.SetColor("_BaseColor", index == 0 ? material.GetColor("_BaseColor") : tint);
-                        if (material.HasProperty("_Tip_Color"))
-                        {
-                            _block.SetColor("_RootColor", index == 0 ? material.GetColor("_RootColor") :
-                                Color.Lerp(tint, Color.black, .27f));
-                            _block.SetColor("_Tip_Color", index == 0 ? material.GetColor("_Tip_Color") :
-                                Color.Lerp(tint, new Color(.93f, .8f, .66f), .06f));
-                            _block.SetFloat("_SpecularMultiplier", .31f);
-                            _block.SetFloat("_Smoothness", .255f);
-                        }
-                    }
-                    else
-                    {
-                        var iris = index == 0 ? material.GetColor("_Tint1_0") : tint;
-                        // У стандартного пресета почти чёрная заглушка скрывает волокна радужки.
-                        bool plain = iris.maxColorComponent < .12f;
-                        if (plain) iris = new Color(.48f, .39f, .25f);
-                        _block.SetColor("_Tint1_0", iris);
-                        _block.SetColor("_IrisInnerColor", index == 0 && !plain ? material.GetColor("_IrisInnerColor") :
-                            new Color(.66f, .44f, .22f, .62f));
-                        _block.SetColor("_IrisLimbalColor", index == 0 && !plain ? material.GetColor("_IrisLimbalColor") :
-                            new Color(iris.r * .36f, iris.g * .38f, iris.b * .42f, .89f));
-                        _block.SetFloat("_Smoothness", .68f);
-                    }
-                    renderer.SetPropertyBlock(_block, slot);
+                    float warmth = _settings[0] * .38f, light = 1 + _settings[1] * .74f;
+                    var tint = Tint(0, material, "_Base_Color", 1);
+                    _block.SetColor("_Base_Color", tint * new Color(light * (1 + warmth), light, light * (1 - warmth)));
+                    _block.SetVector("_Smoothness_Remap", new Vector4(.14f, .49f - .4f * _settings[2], 0, 0));
+                    _block.SetFloat("_OilSmoothness", .56f - .38f * _settings[2]);
                 }
+                else if (channel == ToneChannel.Hair)
+                {
+                    var tint = Tint(1, material, "_BaseColor", .64f);
+                    _block.SetColor("_BaseColor", tint);
+                    if (material.HasProperty("_Tip_Color"))
+                    {
+                        var roots = _colors[7] != 0 ? Tint(7, material, "_RootColor", .64f) :
+                            _colors[1] == 0 ? material.GetColor("_RootColor") : Color.Lerp(tint, Color.black, .27f);
+                        var tips = _colors[8] != 0 ? Tint(8, material, "_Tip_Color", .64f) :
+                            _colors[1] == 0 ? material.GetColor("_Tip_Color") : Color.Lerp(tint, Color.white, .045f);
+                        Color Strength(Color c, float s) => new Color(c.r * s, c.g * s, c.b * s, c.a);
+                        _block.SetColor("_RootColor", Strength(roots, 1 - _settings[6]));
+                        _block.SetColor("_Tip_Color", Strength(tips, 1 + _settings[7]));
+                        _block.SetFloat("_SpecularMultiplier", .31f + _settings[8] * .48f);
+                        _block.SetFloat("_Smoothness", .255f + _settings[8] * .33f);
+                    }
+                }
+                else
+                {
+                    int eye = channel == ToneChannel.RightEye && _colors[3] != 0 ? 3 : 2;
+                    var iris = Tint(eye, material, "_Tint1_0", 1.18f);
+                    bool plain = _colors[eye] == 0 && iris.maxColorComponent < .12f;
+                    if (plain) iris = new Color(.48f, .39f, .25f);
+                    if (channel == ToneChannel.RightEye)
+                        iris *= new Color(1 + _settings[9], 1 + _settings[9], 1 + _settings[9], 1);
+                    _block.SetColor("_Tint1_0", iris);
+                    _block.SetColor("_IrisInnerColor", _colors[eye] == 0 && !plain ? material.GetColor("_IrisInnerColor") :
+                        new Color(.66f, .44f, .22f, .62f));
+                    _block.SetColor("_IrisLimbalColor", _colors[eye] == 0 && !plain ? material.GetColor("_IrisLimbalColor") :
+                        new Color(iris.r * .36f, iris.g * .38f, iris.b * .42f, .89f));
+                    _block.SetFloat("_IrisLimbalWidth", Mathf.Clamp(material.GetFloat("_IrisLimbalWidth") + _settings[3] * .28f, 0, .6f));
+                    _block.SetFloat("_IrisStreaks", Mathf.Clamp(material.GetFloat("_IrisStreaks") + _settings[4] * 2, 0, 3));
+                    _block.SetFloat("_IrisFibreInfluence", .35f + .7f * _settings[4]);
+                    _block.SetFloat("_Smoothness", .68f + _settings[5] * .46f);
+                }
+                renderer.SetPropertyBlock(_block, slot);
             }
         }
     }

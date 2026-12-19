@@ -12,7 +12,7 @@ namespace CharacterStudio
     {
         [Header("Local looks")]
         public string[] modelIds = Array.Empty<string>();
-        public bool LibraryOpen { get; set; }
+        public bool LibraryOpen { get => Page == StudioPage.Library; set => SetPage(StudioPage.Library, value); }
         public string ModelId => _modelIds[Index];
         public bool Capturing { get; private set; }
         public FaceProfile? Variant { get; private set; }
@@ -85,7 +85,7 @@ namespace CharacterStudio
 
         public IEnumerator SaveLook(int slot, string title, bool replace)
         {
-            if (!Editing || Capturing || Conversation != null || Comparing) yield break;
+            if (!Editing || Fitting || Capturing || Conversation != null || Comparing) yield break;
             var item = StudioLook.Capture(Face, ModelId, title);
             if (!item.ValidHeader) { LibraryMessage = "Дайте образу имя"; yield break; }
             Capturing = true;
@@ -105,6 +105,11 @@ namespace CharacterStudio
         protected virtual void OnDestroy()
         {
             _shelf?.Release();
+            if (_sample != null) Destroy(_sample);
+            if (_seatMaterial != null) Destroy(_seatMaterial);
+            _panel?.Release();
+            if (_people != null)
+                foreach (var actor in _people.Concat(_bases ?? Array.Empty<StudioAvatar>()).Concat(_looks.Values).Distinct()) actor?.Release();
             if (_portraits != null)
                 foreach (var image in _portraits) if (image != null) Destroy(image);
         }

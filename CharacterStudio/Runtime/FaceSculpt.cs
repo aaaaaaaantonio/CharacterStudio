@@ -31,11 +31,12 @@ namespace CharacterStudio
             return span > 0 ? (int)Math.Round(delta / span * 100) : 0;
         }
 
-        public static void SetAmount(FaceProfile profile, FaceDraft d, int amount)
+        public static void SetAmount(FaceProfile profile, FaceDraft d, int amount, FaceDraft? paired = null)
         {
             profile.BeginEdit();
             float span = amount >= 0 ? d.Max - d.Original : d.Original - d.Min;
             d.Value = d.Original + Math.Clamp(amount, -100, 100) * span / 100;
+            if (paired != null) paired.Value = d.Value;
             profile.EndEdit();
         }
 

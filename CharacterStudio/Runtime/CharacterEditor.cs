@@ -42,7 +42,7 @@ namespace CharacterStudio
         private LipSync? _track;
         private AudioClip? _timedClip;
         private bool _speechPaused, _comparing;
-        public bool DialoguePanel { get; set; }
+        public bool DialoguePanel { get => Page == StudioPage.Dialogue; set => SetPage(StudioPage.Dialogue, value); }
         public Emotion Mood { get; set; }
         public float Intensity { get; set; } = .85f;
         public bool FocusPreview { get; set; }
@@ -101,7 +101,7 @@ namespace CharacterStudio
             set { if (float.IsFinite(value)) _zoom = Mathf.Clamp(value, 1, PortraitFraming.MaxZoom); }
         }
 
-        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing
+        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing && !FullFigure
             ? PortraitFraming.Hit(Avatar, portraitCamera, screen) : -1;
 
         public bool PickFeature(Vector2 screen, bool focus)
@@ -110,7 +110,7 @@ namespace CharacterStudio
             if (group < 0) return false;
             Face.EndEdit();
             Group = group;
-            DialoguePanel = false;
+            Page = StudioPage.Face;
             if (focus) Zoom = Mathf.Max(Zoom, PortraitFraming.DetailZoom);
             return true;
         }
@@ -188,6 +188,7 @@ namespace CharacterStudio
                 _people[i] = avatar;
                 _faces[i] = avatar.Profile(initial);
             }
+            _bases = (StudioAvatar[])_people.Clone();
             InitializeLooks();
             CreatePortraits();
             _ready = true;
@@ -217,9 +218,10 @@ namespace CharacterStudio
         {
             if (!Editing || Comparing || Conversation != null) return;
             if (Speaking) StopSpeech();
-            else if (previewSpeech != null)
+            else
             {
-                _preview.clip = previewSpeech;
+                _preview.clip = previewSpeech != null ? previewSpeech : _sample ??= Vowels();
+                _preview.pitch = Avatar.Pitch;
                 _preview.Play();
             }
         }
@@ -236,6 +238,8 @@ namespace CharacterStudio
         {
             var source = Speaking ? _preview : speaker;
             if (source == null || !source.isPlaying) return default;
+            if (_sample != null && source.clip == _sample)
+                return _soundShapes.At(source.timeSamples / (float)source.clip.frequency);
             if (_track != null && _timedClip != null && source.clip == _timedClip)
                 return _track.At(source.timeSamples / (float)_timedClip.frequency);
             return _sampler.Sample(source);
@@ -278,7 +282,9 @@ namespace CharacterStudio
 
         public void StartConversation()
         {
-            if (!CanConverse || Conversation != null || Comparing) return;
+            if (!CanConverse || Conversation != null || Comparing || Fitting) return;
+            EndPair();
+            _preview.pitch = 1;
             Face.EndEdit();
             _fill.enabled = _rim.enabled = false;
             StudioLighting(PortraitLightMode.Neutral);
@@ -371,7 +377,12 @@ namespace CharacterStudio
                 case KeyCode.H: break;
                 case KeyCode.V: if (!Comparing) { LibraryOpen = false; OptionsOpen = !OptionsOpen; } Face.EndEdit(); return true;
                 case KeyCode.L: OptionsOpen = false; if (!Comparing) LibraryOpen = !LibraryOpen; Face.EndEdit(); return true;
-                case KeyCode.F: OptionsOpen = LibraryOpen = false; Sculpting = !Sculpting; DialoguePanel = false; Face.EndEdit(); return true;
+                case KeyCode.N: if (!Comparing) FamilyOpen = !FamilyOpen; Face.EndEdit(); return true;
+                case KeyCode.K: if (!Comparing) MovementOpen = !MovementOpen; Face.EndEdit(); return true;
+                case KeyCode.B: if (!Comparing) BodyOpen = !BodyOpen; Face.EndEdit(); return true;
+                case KeyCode.G: if (!Comparing) ClothesOpen = !ClothesOpen; Face.EndEdit(); return true;
+                case KeyCode.J: if (!Comparing) DetailsOpen = !DetailsOpen; Face.EndEdit(); return true;
+                case KeyCode.F: Page = StudioPage.Face; Sculpting = !Sculpting; DialoguePanel = false; Face.EndEdit(); return true;
                 case KeyCode.Alpha0: Zoom = 1; break;
                 case KeyCode.D: OptionsOpen = LibraryOpen = false; Face.EndEdit(); DialoguePanel = !DialoguePanel; return true;
                 case KeyCode.R: ToggleSpeech(); break;
@@ -385,6 +396,7 @@ namespace CharacterStudio
         public void Select(int index)
         {
             if (!_ready || Conversation != null || (uint)index >= _people.Length) return;
+            EndPair();
             _panel?.StopInput(this);
             Face.EndEdit();
             if (Avatar != _people[index]) Avatar.Show(false);
@@ -399,18 +411,25 @@ namespace CharacterStudio
             if (!Editing) return;
             if (Conversation != null) StopConversation();
             _panel?.StopInput(this);
+            if (apply && (Comparing || Fitting)) return;
             if (apply)
             {
                 _accepted = Index;
                 Face.Commit();
             }
             StopSpeech();
-            CheckOpen = HidePanel = PreviewPlaying = OptionsOpen = LibraryOpen = false;
+            EndPair();
+            Page = StudioPage.Face;
+            Pose = StudioPose.Standing;
+            WalkPaused = false;
+            if (_seat != null) _seat.SetActive(false);
+            HidePanel = PreviewPlaying = false;
             Mood = Emotion.Neutral;
             FocusPreview = false;
             DialoguePanel = false;
             _dialogue.Reset();
             foreach (var face in _faces) face.Cancel();
+            RestoreClothes();
             Select(_accepted);
             Smiling = false;
             Expression = 0;
@@ -426,13 +445,16 @@ namespace CharacterStudio
         {
             if (!_ready) return;
             float dt = FrameSeconds;
+            Avatar.Body.Restore();
             if (Conversation != null)
             {
+                if (_seat != null) _seat.SetActive(false);
                 Avatar.Apply(options[Index], Face, false);
                 FrameConversation(Conversation, dt);
                 return;
             }
-            if (Editing && Live && !Comparing) _previewTime += dt;
+            if (Editing) UpdateClothes();
+            if (Editing && Live && !Comparing) _previewTime += dt * Avatar.IdleRate;
             if (!Editing && !IdlePaused) _idleTime += dt;
             if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
             if (Editing || _applyPending)
@@ -441,21 +463,26 @@ namespace CharacterStudio
                 _applyPending = false;
             }
             PlaceAvatar();
+            BodyPreview(dt);
+            if (PairActive) ArrangePair(dt);
+            if (Speaking) _preview.pitch = Avatar.Pitch;
             if (!Comparing)
             {
                 var idle = Editing ? (Live ? Motion(_previewTime) : default) : Motion(_idleTime);
                 Vector3 target = Vector3.zero;
-                if (Editing && FocusPreview)
+                if (PairActive)
+                    target = Avatar.Root.InverseTransformDirection(Partner.Rig.CurrentEyes - Avatar.Rig.CurrentEyes);
+                else if (Editing && FocusPreview)
                     target = new Vector3(-FocusPoint.x * .54f, FocusPoint.y * .32f, 1);
                 else if (interlocutor != null && interlocutor.gameObject.activeInHierarchy)
                     target = Avatar.Root.InverseTransformDirection(interlocutor.position - Avatar.Rig.EyeCenter);
-                float elapsed = !Editing && IdlePaused ? 0 : dt;
+                float elapsed = !Editing && IdlePaused ? 0 : dt * Avatar.Tempo;
                 CurrentMotion = _dialogue.Look(idle, target.x, target.y, target.z, elapsed);
-                CurrentEmotion = _dialogue.Express(Mood, Intensity, elapsed);
+                CurrentEmotion = _dialogue.Express(Mood, Intensity * Avatar.Expressiveness, elapsed);
                 CurrentMouth = ReadSpeech();
             }
             if (Editing && CheckOpen) CheckPose(dt);
-            else Avatar.Rig.Apply(CurrentMotion, Expression, CurrentEmotion, CurrentMouth);
+            else Avatar.Rig.Apply(CurrentMotion, Expression * Avatar.Expressiveness, CurrentEmotion, CurrentMouth);
             if (Editing)
             {
                 var pose = Avatar.Root.rotation;
@@ -468,8 +495,10 @@ namespace CharacterStudio
                 var camera = portraitCamera;
                 var rotation = Quaternion.Euler(1.5f, Yaw - 35, 0);
                 float behindPanel = FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
+                if (PairActive) { FramePair(behindPanel); return; }
                 float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
                 var target = PortraitFraming.Center(Avatar, LockedGroup ?? Group, Zoom, rotation);
+                if (FullFigure) FrameBody(ref target, ref size);
                 target += rotation * Vector3.right * (behindPanel * camera.aspect * size);
                 camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * 14, rotation);
                 camera.orthographicSize = size;
