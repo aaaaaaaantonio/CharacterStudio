@@ -8,6 +8,7 @@ namespace CharacterStudio
         public const float Width = 390;
         public static float Scale => Mathf.Min(Screen.width / 930f, Screen.height / 728f, 1.65f);
         private static readonly string[] Groups = { "Овал", "Подбородок", "Скулы", "Глаза", "Нос", "Губы" };
+        private static readonly string[] Emotions = { "Покой", "Радость", "Грусть", "Злость", "Удивление", "Страх" };
         private static readonly Color Ink = new Color32(32, 49, 48, 255);
         private static readonly Color Pine = new Color32(50, 93, 85, 255);
         private static readonly Color Paper = new Color32(248, 246, 239, 255);
@@ -130,8 +131,42 @@ namespace CharacterStudio
             float x = start + 26;
             float y = Mathf.Max(0, (height - 820) * .5f);
             float bottom = height - y;
-            Text(new Rect(x, y + 22, 330, 22), "ВНЕШНОСТЬ", _small, Pine);
-            Text(new Rect(x, y + 46, 330, 40), "Черты лица", _title, Ink);
+            bool dialogue = viewer.DialoguePanel;
+            Text(new Rect(x, y + 19, 330, 22), "ВНЕШНОСТЬ", _small, Pine);
+            Text(new Rect(x, y + 44, 225, 40), dialogue ? "Диалог" : "Черты лица", _title, Ink);
+            if (Button(new Rect(x + 218, y + 45, 120, 38), dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
+                viewer.DialoguePanel = !dialogue;
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && !viewer.Comparing;
+            if (dialogue) DialogueTab(viewer, x, y);
+            else Traits(viewer, x, y, bottom);
+            GUI.enabled = enabled;
+            Text(new Rect(x, bottom - 176, 338, 23), viewer.Comparing ? "Правки сохранены в черновике" :
+                dialogue ? "Мимика не меняет форму лица" : "Нажмите на число для сброса одной черты", _hint, Muted);
+            if (Button(new Rect(x, bottom - 140, 164, 40), viewer.Comparing ? "К правкам" : "Сравнить",
+                viewer.Comparing ? Gold : Stone, Ink)) viewer.Comparing = !viewer.Comparing;
+            GUI.enabled = enabled && !viewer.Comparing;
+            if (Button(new Rect(x + 174, bottom - 140, 164, 40), dialogue ? "Сбросить диалог" : "Сбросить всё", Stone, Ink))
+            {
+                if (dialogue)
+                {
+                    viewer.Mood = Emotion.Neutral;
+                    viewer.Intensity = .85f;
+                    viewer.FocusPreview = false;
+                    viewer.FocusPoint = Vector2.zero;
+                    viewer.Smiling = false;
+                    if (viewer.Speaking) viewer.ToggleSpeech();
+                }
+                else viewer.Face.Reset();
+            }
+            Fill(new Rect(x, bottom - 82, 338, 1), Line);
+            if (Button(new Rect(x + 154, bottom - 65, 184, 44), "Применить", Pine, Paper)) Finish(viewer, true);
+            GUI.enabled = enabled;
+            if (Button(new Rect(x, bottom - 65, 144, 44), "Отмена   Esc", Stone, Ink)) Finish(viewer, false);
+        }
+
+        private void Traits(CharacterEditor viewer, float x, float y, float bottom)
+        {
             for (int i = 0; i < Groups.Length; i++)
             {
                 var rect = new Rect(x + i % 3 * 115, y + 104 + i / 3 * 43, 108, 36);
@@ -140,25 +175,80 @@ namespace CharacterStudio
             }
             float pitch = (bottom - y - 384) / 5;
             float row = y + 208;
-            bool enabled = GUI.enabled;
-            GUI.enabled = enabled && !viewer.Comparing;
             foreach (var t in viewer.Face.Traits)
             {
                 if (t.Group != viewer.Group) continue;
                 Slider(t, x, row, viewer.Comparing);
                 row += pitch;
             }
+        }
+
+        private static bool Drag(Rect area, out Vector2 point)
+        {
+            var e = Event.current;
+            int id = GUIUtility.GetControlID(FocusType.Passive, area);
+            point = e.mousePosition;
+            if (GUI.enabled && e.button == 0 && e.type == EventType.MouseDown && area.Contains(point))
+                GUIUtility.hotControl = id;
+            if (!GUI.enabled || GUIUtility.hotControl != id ||
+                (e.type != EventType.MouseDown && e.type != EventType.MouseDrag && e.type != EventType.MouseUp)) return false;
+            if (e.type == EventType.MouseUp) GUIUtility.hotControl = 0;
+            e.Use();
+            return true;
+        }
+
+        private void DialogueTab(CharacterEditor viewer, float x, float y)
+        {
+            Text(new Rect(x, y + 98, 200, 21), "ЭМОЦИЯ", _small, Pine);
+            for (int i = 0; i < Emotions.Length; i++)
+            {
+                var cell = new Rect(x + i % 3 * 115, y + 127 + i / 3 * 42, 108, 36);
+                bool selected = (int)viewer.Mood == i;
+                if (Button(cell, Emotions[i], selected ? Pine : Stone, selected ? Paper : Ink))
+                    viewer.Mood = (Emotion)i;
+            }
+
+            Text(new Rect(x, y + 218, 180, 22), "Сила эмоции", _label, Ink);
+            Text(new Rect(x + 282, y + 218, 56, 22), Mathf.RoundToInt(viewer.Intensity * 100) + "%", _button, Pine);
+            if (Drag(new Rect(x, y + 240, 338, 32), out var p))
+                viewer.Intensity = Mathf.InverseLerp(x + 9, x + 329, p.x);
+            float width = 320 * viewer.Intensity;
+            Fill(new Rect(x + 9, y + 254, 320, 4), Line, 2);
+            Fill(new Rect(x + 9, y + 254, width, 4), Pine, 2);
+            Fill(new Rect(x + width, y + 247, 18, 18), Pine, 9);
+            Fill(new Rect(x + width + 5, y + 252, 8, 8), Paper, 4);
+
+            Text(new Rect(x, y + 284, 195, 32), "ВЗГЛЯД", _small, Pine);
+            string look = viewer.FocusPreview ? "По точке" : viewer.interlocutor != null ? "Собеседник" : "Свободный";
+            if (Button(new Rect(x + 196, y + 283, 142, 32), look, viewer.FocusPreview ? Gold : Stone, Ink))
+                viewer.FocusPreview = !viewer.FocusPreview;
+            var pad = new Rect(x, y + 324, 338, 94);
+            Fill(pad, Stone, 10);
+            Fill(new Rect(x + 16, pad.center.y, 306, 1), Line);
+            Fill(new Rect(pad.center.x, pad.y + 10, 1, 74), Line);
+            if (Drag(pad, out var focus))
+            {
+                viewer.FocusPoint = new Vector2(Mathf.Clamp((focus.x - pad.center.x) / 152, -1, 1),
+                    Mathf.Clamp((pad.center.y - focus.y) / 33, -1, 1));
+                viewer.FocusPreview = true;
+            }
+            var dot = pad.center + Vector2.Scale(viewer.FocusPoint, new Vector2(152, -33));
+            Fill(new Rect(dot.x - 11, dot.y - 11, 22, 22), viewer.FocusPreview ? Pine : Muted, 11);
+            Fill(new Rect(dot.x - 5, dot.y - 5, 10, 10), viewer.FocusPreview ? Gold : Paper, 5);
+            Text(new Rect(x, y + 420, 338, 23), "Переместите точку, чтобы направить взгляд", _hint, Muted);
+
+            Text(new Rect(x, y + 457, 95, 22), "РЕПЛИКА", _small, Pine);
+            var clip = viewer.previewSpeech;
+            string time = clip == null ? "Нет аудиозаписи" : $"{viewer.SpeechPosition:F1} / {clip.length:F1} с";
+            Text(new Rect(x + 185, y + 457, 153, 22), time, _hint, Muted);
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && clip != null;
+            if (Button(new Rect(x, y + 488, 338, 42), viewer.Speaking ? "Остановить    R" : "Произнести    R",
+                viewer.Speaking ? Gold : Ink, viewer.Speaking ? Ink : Paper)) viewer.ToggleSpeech();
             GUI.enabled = enabled;
-            Text(new Rect(x, bottom - 176, 338, 23), viewer.Comparing ? "Правки сохранены в черновике" :
-                "Нажмите на число для сброса одной черты", _hint, Muted);
-            if (Button(new Rect(x, bottom - 140, 164, 40), viewer.Comparing ? "К правкам" : "Сравнить",
-                viewer.Comparing ? Gold : Stone, Ink)) viewer.Comparing = !viewer.Comparing;
-            GUI.enabled = enabled && !viewer.Comparing;
-            if (Button(new Rect(x + 174, bottom - 140, 164, 40), "Сбросить всё", Stone, Ink)) viewer.Face.Reset();
-            Fill(new Rect(x, bottom - 82, 338, 1), Line);
-            if (Button(new Rect(x + 154, bottom - 65, 184, 44), "Применить", Pine, Paper)) Finish(viewer, true);
-            GUI.enabled = enabled;
-            if (Button(new Rect(x, bottom - 65, 144, 44), "Отмена   Esc", Stone, Ink)) Finish(viewer, false);
+            Fill(new Rect(x, y + 538, 338, 4), Line, 2);
+            if (clip != null && viewer.Speaking)
+                Fill(new Rect(x, y + 538, 338 * Mathf.Clamp01(viewer.SpeechPosition / clip.length), 4), Pine, 2);
         }
 
         private void Slider(FaceProfile.Trait trait, float x, float y, bool original)

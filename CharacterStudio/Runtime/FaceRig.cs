@@ -10,6 +10,7 @@ namespace CharacterStudio
         private sealed class Joint
         {
             private readonly Transform _bone;
+            public Vector3 Position => _bone.position;
             private Vector3 _position, _right, _up, _forward;
             private Quaternion _rotation;
 
@@ -41,7 +42,9 @@ namespace CharacterStudio
         private sealed class Side
         {
             private readonly Joint _eye, _upper, _lower, _inner, _arch, _outer, _lip, _cheek;
+            private readonly Joint _lowerLip, _upperLip;
             private readonly float _sign;
+            public Vector3 Eye => _eye.Position;
 
             public Side(string side, float sign, IReadOnlyDictionary<string, Transform> bones, List<Joint> joints)
             {
@@ -61,29 +64,41 @@ namespace CharacterStudio
                 _outer = Bind("EyebrowUp");
                 _lip = Bind("Lips");
                 _cheek = Bind("Cheek");
+                _lowerLip = Bind("LipsInferior");
+                _upperLip = Bind("LipsSuperiorMiddle");
             }
 
-            public void Apply(FaceMotion frame, float smile)
+            public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth)
             {
-                float delight = smile + (1 - smile) * .32f * frame.Warmth;
+                float corners = Mathf.Clamp(mood.Corners + smile + (1 - smile) * .32f * frame.Warmth, -1, 1);
+                float delight = Mathf.Max(0, corners);
                 float blink = frame.Blink;
                 _eye.Turn(frame.Pitch, frame.Yaw);
-                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow, -25.6f, blink));
+                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow + mood.Eyes * (mood.Eyes > 0 ? 6.4f : 2f), -25.6f, blink));
                 _upper.Move(-.00068f * blink, 0, .00038f * blink);
-                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight, 11.4f, blink));
+                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight - 2.45f * mood.Eyes, 11.4f, blink));
 
                 float lift = (.0026f - _sign * .00065f) * frame.Brow;
-                _inner.Move(.64f * lift);
-                _arch.Move(lift + .0007f * delight);
-                _outer.Move(.59f * lift);
-                _lip.Move(.0064f * delight, _sign * .0028f * delight, -.0017f * delight);
+                _inner.Move(.64f * lift + .0072f * mood.Inner, -_sign * .0043f * mood.Furrow);
+                _arch.Move(lift + .0007f * delight + .0026f * (mood.Inner + mood.Outer),
+                    -_sign * .0014f * mood.Furrow);
+                _outer.Move(.59f * lift + .0054f * mood.Outer);
+
+                float round = Mathf.Max(0, -mouth.Width);
+                float width = .0028f * delight + .0048f * mouth.Width;
+                _lip.Move(.0064f * corners * (1 - .5f * round) - .0025f * mouth.Open,
+                    _sign * width, -.0017f * delight + .0034f * round);
+                _upperLip.Move(.0017f * mouth.Open, _sign * .0017f * mouth.Width, .002f * round);
+                _lowerLip.Move(-.0014f * mouth.Open, _sign * .0016f * mouth.Width, .002f * round);
                 _cheek.Move(.0035f * delight, _sign * .0006f * delight);
             }
         }
 
         private readonly Transform _root;
-        private readonly List<Joint> _joints = new(17);
-        private readonly Joint _head;
+        private readonly List<Joint> _joints = new(24);
+        private readonly Joint _head, _jaw, _upperLip, _lowerLip;
+        private Vector3 _eyeCenter;
+        public Vector3 EyeCenter => _root.TransformPoint(_eyeCenter);
         private readonly Side _left, _right;
 
         public FaceRig(Transform root, IReadOnlyDictionary<string, Transform> bones)
@@ -91,6 +106,9 @@ namespace CharacterStudio
             _root = root;
             _head = new Joint(bones["Head"]);
             _joints.Add(_head);
+            _joints.Add(_jaw = new Joint(bones["Mandible"]));
+            _joints.Add(_upperLip = new Joint(bones["LipsSuperior"]));
+            _joints.Add(_lowerLip = new Joint(bones["LipsInferior"]));
             _left = new Side("Left", -1, bones, _joints);
             _right = new Side("Right", 1, bones, _joints);
             Capture();
@@ -99,15 +117,24 @@ namespace CharacterStudio
         public void Capture()
         {
             foreach (var joint in _joints) joint.Capture(_root);
+            _eyeCenter = _root.InverseTransformPoint((_left.Eye + _right.Eye) * .5f);
         }
 
         // Каждый кадр считается от базы. Повороты и сдвиги не накапливаются.
-        public void Apply(FaceMotion frame, float smile)
+        public void Apply(FaceMotion frame, float smile) => Apply(frame, smile, default, default);
+
+        public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth)
         {
             float weight = float.IsFinite(smile) ? Mathf.SmoothStep(0, 1, smile) : 0;
             _head.Turn(frame.Nod, frame.Turn, frame.Tilt);
-            _left.Apply(frame, weight);
-            _right.Apply(frame, weight);
+            // Смыкание губ на согласных важнее приоткрытого рта при удивлении.
+            float opening = mouth.JawOpening(mood);
+            float round = Mathf.Max(0, -mouth.Width);
+            _jaw.Turn(-7.3f * opening);
+            _upperLip.Move(.0016f * opening, 0, .0026f * round);
+            _lowerLip.Move(-.0012f * opening, 0, .0025f * round);
+            _left.Apply(frame, weight, mood, mouth);
+            _right.Apply(frame, weight, mood, mouth);
         }
 
         public void Restore() => Apply(default, 0);
