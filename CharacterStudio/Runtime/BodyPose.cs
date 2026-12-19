@@ -27,11 +27,12 @@ namespace CharacterStudio
             _rest = new Quaternion[_joints.Length];
         }
 
+        public void MeasureFloor() => _sole = _bones["LeftFoot"].position.y - _actor.Root.position.y;
+
         public void Capture()
         {
             for (int i = 0; i < _rest.Length; i++) _rest[i] = _joints[i].localRotation;
             _posed = false;
-            _sole = _bones["LeftFoot"].position.y - _actor.Root.position.y;
         }
 
         public void Restore()

@@ -7,7 +7,16 @@ namespace CharacterStudio
     {
         public bool MovementOpen { get => Page == StudioPage.Movement; set => SetPage(StudioPage.Movement, value); }
         public bool PairActive => Editing && MovementOpen && _pair && options.Length > 1;
-        public bool WalkPreview { get; set; }
+        public bool WalkPreview
+        {
+            get => _walking && Pose == StudioPose.Walk;
+            set
+            {
+                _walking = value;
+                if (value) { Pose = StudioPose.Walk; WalkPaused = false; }
+            }
+        }
+        private bool _walking;
         private readonly Dialogue _listenerPreview = new();
         private bool _pair;
         private AudioClip? _sample;
@@ -41,8 +50,8 @@ namespace CharacterStudio
 
         private void ArrangePair(float dt)
         {
-            PlaceParticipant(Avatar, Stage - Vector3.right * .365f, Quaternion.Euler(0, 115, 0));
-            PlaceParticipant(Partner, Stage + Vector3.right * .365f, Quaternion.Euler(0, -115, 0));
+            PlaceParticipant(Avatar, Stage - Vector3.right * .342f, Quaternion.Euler(0, 117, 0));
+            PlaceParticipant(Partner, Stage + Vector3.right * .342f, Quaternion.Euler(0, -117, 0));
             if (Comparing) return;
             var target = Partner.Root.InverseTransformDirection(Avatar.Rig.CurrentEyes - Partner.Rig.CurrentEyes);
             var idle = FaceMotion.Sample(_previewTime + 1.7);
@@ -57,7 +66,7 @@ namespace CharacterStudio
             var b = Partner.Rig.CurrentEyes;
             var center = (a + b) * .5f;
             float size = Mathf.Max(.34f + Mathf.Abs(a.y - b.y)*.5f,
-                .625f / (portraitCamera.aspect * (1 - offset)));
+                .593f / (portraitCamera.aspect * (1 - offset)));
             Vector3 target = center - Vector3.up * .092f + Vector3.right * (offset * portraitCamera.aspect * size);
             portraitCamera.transform.SetPositionAndRotation(target - Vector3.forward * 10, Quaternion.identity);
             portraitCamera.orthographicSize = size;

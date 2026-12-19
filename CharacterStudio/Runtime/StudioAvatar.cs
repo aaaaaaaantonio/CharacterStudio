@@ -144,8 +144,9 @@ namespace CharacterStudio
             }
             _detail.Apply(_bones, Root);
             _rig.Capture();
-            Body.Capture();
+            Body.MeasureFloor();
             ShapeApplied?.Invoke();
+            Body.Capture();
         }
     }
 }

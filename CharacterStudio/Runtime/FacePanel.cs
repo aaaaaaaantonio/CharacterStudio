@@ -136,6 +136,53 @@ namespace CharacterStudio
             viewer.Close(apply);
         }
 
+        private static readonly string[] Tools = { "Править форму", "Мои образы", "Варианты", "Свет и мимика",
+            "Детали", "Телосложение", "Стиль", "Движение", "Сходство" };
+        private static readonly KeyCode[] Hotkeys = { KeyCode.F, KeyCode.L, KeyCode.V, KeyCode.P, KeyCode.J,
+            KeyCode.B, KeyCode.G, KeyCode.K, KeyCode.N };
+        private static readonly StudioPage[] Pages = { StudioPage.Face, StudioPage.Library, StudioPage.Options,
+            StudioPage.Check, StudioPage.Details, StudioPage.Body, StudioPage.Clothes, StudioPage.Movement, StudioPage.Family };
+        private bool _menu;
+
+        private Rect Navigation(CharacterEditor viewer, float w)
+        {
+            bool compact = viewer.Zoom > 1.4f || w < 700;
+            if (!compact) _menu = false;
+            if (compact && Button(new Rect(22,78,144,36), _menu ? "Свернуть" : "Инструменты", Ink, Paper))
+                _menu = !_menu;
+            if (compact && !_menu) return new Rect(22,78,144,36);
+            float top = compact ? 122 : 78;
+            var bounds = new Rect(22, top,162, 9 * 41 + 12);
+            Fill(bounds, new Color32(27,46,44,240), 12);
+            for (int i = 0; i < Tools.Length; i++)
+            {
+                bool on = i == 0 ? viewer.Sculpting : viewer.Page == Pages[i];
+                var row = new Rect(28, top + 6 + 41*i, 150, 39);
+                bool over = row.Contains(Event.current.mousePosition);
+                if (on || over) Fill(row, on ? Gold : Pine, 7);
+                Text(new Rect(row.x + 10, row.y, 117, row.height), Tools[i], _small, on ? Ink : Paper);
+                Text(new Rect(row.x + 121, row.y, 23, row.height), Hotkeys[i].ToString(), _hint, on ? Ink : Gold);
+                if (GUI.Button(row, GUIContent.none, GUIStyle.none))
+                {
+                    if (on) viewer.Comparing = false;
+                    if (!viewer.Comparing) viewer.HandleKey(EventType.KeyDown, Hotkeys[i]);
+                    _menu = false;
+                }
+            }
+            return new Rect(22, 78, 162, bounds.yMax - 78);
+        }
+
+        private void PairControls(CharacterEditor viewer, float w, float h)
+        {
+            Fill(new Rect(w * .5f - 209, h - 78, 418, 58), Ink, 12);
+            if (Button(new Rect(w * .5f - 201, h - 70, 127, 42), viewer.Smiling ? "Без улыбки" : "Улыбка",
+                viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
+            if (Button(new Rect(w * .5f - 68, h - 70, 127, 42), viewer.Speaking ? "Стоп    R" : "Голос    R",
+                viewer.Speaking ? Gold : Pine, viewer.Speaking ? Ink : Paper)) viewer.ToggleSpeech();
+            if (Button(new Rect(w * .5f + 65, h - 70, 136, 42), "Один в кадре", Ink, Paper))
+                viewer.PreviewPair(false);
+        }
+
         private void Portrait(CharacterEditor viewer, float w, float h)
         {
             var e = Event.current;
@@ -156,6 +203,11 @@ namespace CharacterStudio
             }
             else if (viewer.CanConverse && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
                 viewer.StartConversation();
+            if (viewer.PairActive)
+            {
+                PairControls(viewer, w, h);
+                return;
+            }
             float zoomY = viewer.CanConverse || viewer.Comparing ? 78 : 22;
             float zoomX = w - 188;
             Fill(new Rect(zoomX, zoomY, 166, 48), Ink, 12);
@@ -163,56 +215,13 @@ namespace CharacterStudio
             if (Button(new Rect(zoomX + 47, zoomY + 6, 72, 36), Mathf.RoundToInt(viewer.Zoom * 100) + "%", Ink, Paper))
                 viewer.Zoom = 1;
             if (Button(new Rect(zoomX + 121, zoomY + 6, 39, 36), "+", Pine, Paper)) viewer.Zoom += .2f;
-            var shapeButton = new Rect(22, 78, 178, 39);
-            if (Button(shapeButton, viewer.Sculpting ? "Форма мышью   F" : "Править форму   F",
-                viewer.Sculpting ? Gold : Ink, viewer.Sculpting ? Ink : Paper))
-            {
-                if (!viewer.Comparing)
-                {
-                    viewer.ClothesOpen = viewer.BodyOpen = viewer.DetailsOpen = viewer.CheckOpen = viewer.OptionsOpen = viewer.LibraryOpen = false;
-                    viewer.Sculpting = !viewer.Sculpting;
-                    viewer.DialoguePanel = false;
-                }
-            }
-            var library = new Rect(22, 125, 178, 39);
-            if (Button(library, viewer.LibraryOpen ? "К лицу    L" : "Мои образы    L",
-                viewer.LibraryOpen ? Gold : Ink, viewer.LibraryOpen ? Ink : Paper))
-            {
-                if (!viewer.Comparing) viewer.CheckOpen = viewer.OptionsOpen = false;
-                if (viewer.LibraryOpen) viewer.Comparing = false;
-                if (!viewer.Comparing) viewer.LibraryOpen = !viewer.LibraryOpen;
-            }
-            var options = new Rect(22, 172, 178, 39);
-            if (Button(options, viewer.OptionsOpen ? "К лицу    V" : "Варианты    V",
-                viewer.OptionsOpen ? Gold : Ink, viewer.OptionsOpen ? Ink : Paper) && !viewer.Comparing)
-            {
-                viewer.CheckOpen = viewer.LibraryOpen = false;
-                viewer.OptionsOpen = !viewer.OptionsOpen;
-            }
-            var check = new Rect(22, 219, 178, 39);
-            if (Button(check, viewer.CheckOpen ? "К лицу    P" : "Свет и мимика    P",
-                viewer.CheckOpen ? Gold : Ink, viewer.CheckOpen ? Ink : Paper))
-            {
-                if (viewer.CheckOpen) viewer.Comparing = false;
-                viewer.OpenCheck();
-            }
-            var details = new Rect(22, 266, 178, 39);
-            if (Button(details, viewer.DetailsOpen ? "К лицу    J" : "Детали    J",
-                viewer.DetailsOpen ? Gold : Ink, viewer.DetailsOpen ? Ink : Paper) && !viewer.Comparing)
-                viewer.DetailsOpen = !viewer.DetailsOpen;
-            var body = new Rect(22, 313, 178, 39);
-            if (Button(body, viewer.BodyOpen ? "К лицу    B" : "Телосложение    B",
-                viewer.BodyOpen ? Gold : Ink, viewer.BodyOpen ? Ink : Paper) && !viewer.Comparing) viewer.BodyOpen = !viewer.BodyOpen;
-            var clothes = new Rect(22, 360, 178, 39);
-            if (Button(clothes, viewer.ClothesOpen ? "К лицу    G" : "Стиль    G",
-                viewer.ClothesOpen ? Gold : Ink, viewer.ClothesOpen ? Ink : Paper) && !viewer.Comparing) viewer.ClothesOpen = !viewer.ClothesOpen;
-            var movement = new Rect(22, 407, 178, 39);
-            if (Button(movement, viewer.MovementOpen ? "К лицу    K" : "Движение    K",
-                viewer.MovementOpen ? Gold : Ink, viewer.MovementOpen ? Ink : Paper) && !viewer.Comparing) viewer.MovementOpen = !viewer.MovementOpen;
-            var family = new Rect(22, 454, 178, 39);
-            if (Button(family, viewer.FamilyOpen ? "К лицу    N" : "Сходство    N",
-                viewer.FamilyOpen ? Gold : Ink, viewer.FamilyOpen ? Ink : Paper) && !viewer.Comparing) viewer.FamilyOpen = !viewer.FamilyOpen;
+            Rect navigation = Navigation(viewer, w);
             float x = w / 2 - 234, y = h - 98;
+            if (viewer.WardrobeNotice.Length > 0 && !viewer.ClothesOpen)
+            {
+                Fill(new Rect(x+40,y-50,388,36), Ink, 9);
+                Text(new Rect(x+40,y-50,388,36), viewer.WardrobeNotice, _hint, Paper);
+            }
             Fill(new Rect(x, y, 468, 78), Ink, 14);
             bool front = Mathf.Abs(viewer.Yaw) < .1f;
             bool profile = Mathf.Abs(Mathf.Abs(viewer.Yaw) - 90) < .1f;
@@ -228,14 +237,12 @@ namespace CharacterStudio
             Text(new Rect(x, y + 46, 468, 26), hint, _hint, Paper);
 
             var stage = new Rect(0, 76, w, h - 178);
-            bool inside = stage.Contains(e.mousePosition) && !movement.Contains(e.mousePosition) &&
-                !family.Contains(e.mousePosition) && !clothes.Contains(e.mousePosition) &&
-                !body.Contains(e.mousePosition) && !details.Contains(e.mousePosition) && !shapeButton.Contains(e.mousePosition) && !options.Contains(e.mousePosition) && !check.Contains(e.mousePosition) && !library.Contains(e.mousePosition) &&
+            bool inside = stage.Contains(e.mousePosition) && !navigation.Contains(e.mousePosition) &&
                 !new Rect(zoomX, zoomY, 166, 48).Contains(e.mousePosition);
             var screen = new Vector2(e.mousePosition.x * Scale, Screen.height - e.mousePosition.y * Scale);
             int id = GUIUtility.GetControlID(FocusType.Passive, stage);
             _hover = inside && GUIUtility.hotControl == 0 ? viewer.FeatureAt(screen) : -1;
-            bool drawing = !viewer.CheckOpen && !viewer.OptionsOpen && !viewer.LibraryOpen && viewer.Sculpting && !viewer.Comparing && !viewer.DialoguePanel;
+            bool drawing = viewer.Page == StudioPage.Face && viewer.Sculpting && !viewer.Comparing;
             if (drawing && Editable(_hover))
             {
                 var point = e.mousePosition;

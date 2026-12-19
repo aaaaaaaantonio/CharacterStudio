@@ -89,7 +89,7 @@ namespace CharacterStudio
             profile.EndEdit();
             profile.BeginEdit();
             foreach (var trait in profile.All)
-                if (group == -1 || group == trait.Group) trait.Draft.Value =
+                if (group == -1 || group == trait.Group || group == trait.AnatomyGroup) trait.Draft.Value =
                     values.TryGetValue(trait.Id, out float restored) ? restored : trait.Draft.Original;
             if (group == -1 || group == 8) profile.RestoreTones(tones);
             profile.EndEdit();

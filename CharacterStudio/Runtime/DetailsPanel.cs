@@ -13,6 +13,7 @@ namespace CharacterStudio
             if (!visible && Page != page) return;
             if (page == StudioPage.Body || page == StudioPage.Clothes || FullFigure) Zoom = 1;
             if (page != StudioPage.Movement || !visible) EndPair();
+            if (page != StudioPage.Movement || !visible) WalkPreview = false;
             Page = visible ? page : StudioPage.Face;
             if (Page != StudioPage.Face) Sculpting = false;
         }

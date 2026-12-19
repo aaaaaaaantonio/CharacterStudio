@@ -26,16 +26,16 @@ namespace CharacterStudio
         private readonly Emotion _mood, _response;
         private readonly float _reactionTime;
 
-        internal ConversationFrame(int index, ConversationLine line, float elapsed, bool finished)
+        internal ConversationFrame(int index, ConversationLine line, float elapsed, bool finished, bool releasing)
         {
             Index = index;
             Elapsed = elapsed;
             Finished = finished;
             Speaking = elapsed >= 0 && elapsed < line.Length && !finished;
             _speaker = line.speaker;
-            _mood = line.mood;
-            _response = line.response;
-            _reactionTime = elapsed - Math.Clamp(line.reactAfter, 0, line.Length);
+            _mood = releasing ? Emotion.Neutral : line.mood;
+            _response = releasing ? Emotion.Neutral : line.response;
+            _reactionTime = releasing ? -1 : elapsed - Math.Clamp(line.reactAfter, 0, line.Length);
         }
 
         public bool Talking(Role role) => Speaking && role == _speaker;
@@ -103,7 +103,7 @@ namespace CharacterStudio
             float t = float.IsFinite(seconds) ? Math.Clamp(seconds, 0, Duration) : 0;
             int index = Array.BinarySearch(_starts, t);
             if (index < 0) index = Math.Max(0, ~index - 1);
-            return new ConversationFrame(index, _lines[index], t - _starts[index], t >= Duration);
+            return new ConversationFrame(index, _lines[index], t - _starts[index], t >= Duration, t >= Duration - .65f);
         }
     }
 }

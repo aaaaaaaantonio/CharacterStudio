@@ -33,6 +33,10 @@ $answer=$scene.At($next+.55)
 Assert-Scene ($answer.Index -eq 1 -and $answer.Talking('Second') -and !$answer.Talking('First')) 'Reply'
 Assert-Scene ($answer.Mood('First') -eq 'Sadness' -and $answer.Nod('First') -lt 0) 'Reverse roles'
 Assert-Scene (!$scene.At($scene.Duration).Speaking -and $scene.At($scene.Duration).Finished) 'End'
+$end=$scene.At($scene.Duration)
+Assert-Scene ($end.Mood('First') -eq 'Neutral' -and $end.Mood('Second') -eq 'Neutral' -and $end.Nod('First') -eq 0) 'Still emoting after last line'
+$tail=$scene.At($scene.Duration-.42)
+Assert-Scene ($tail.Mood('First') -eq 'Neutral' -and $tail.Mood('Second') -eq 'Neutral') 'Need time to settle'
 Assert-Scene ($scene.At($start+.2).Equals($early)) 'Repeat'
 Assert-Scene (!$scene.At([float]::NaN).Speaking) 'Invalid time'
 $a.seconds=0

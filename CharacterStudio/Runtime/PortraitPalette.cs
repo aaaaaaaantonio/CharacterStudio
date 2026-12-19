@@ -192,6 +192,8 @@ namespace CharacterStudio
                     var tint = Tint(0, material, "_Base_Color", 1);
                     _block.SetColor("_Base_Color", tint * new Color(light * (1 + warmth), light, light * (1 - warmth)));
                     _block.SetVector("_Smoothness_Remap", new Vector4(.14f, .49f - .4f * _settings[2], 0, 0));
+                    // На зеркальном UV шеи мелкий рельеф мог подсвечивать две стороны по-разному.
+                    _block.SetFloat("_Detail_Normal_Scale", material.GetFloat("_Detail_Normal_Scale") * .08f);
                     _block.SetFloat("_OilSmoothness", .56f - .38f * _settings[2]);
                 }
                 else if (channel == ToneChannel.Hair)

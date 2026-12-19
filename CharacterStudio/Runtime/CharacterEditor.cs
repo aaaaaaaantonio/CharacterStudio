@@ -110,7 +110,7 @@ namespace CharacterStudio
             if (group < 0) return false;
             Face.EndEdit();
             Group = group;
-            Page = StudioPage.Face;
+            SetPage(StudioPage.Face, true);
             if (focus) Zoom = Mathf.Max(Zoom, PortraitFraming.DetailZoom);
             return true;
         }
@@ -216,7 +216,7 @@ namespace CharacterStudio
 
         public void ToggleSpeech()
         {
-            if (!Editing || Comparing || Conversation != null) return;
+            if (!Editing || Comparing || CheckOpen || Conversation != null) return;
             if (Speaking) StopSpeech();
             else
             {
@@ -267,6 +267,13 @@ namespace CharacterStudio
         protected void ShowPartner()
         {
             int index = Index == SecondIndex ? FirstIndex : SecondIndex;
+            var draft = Model(index, Outfit.Key(_faces[index], false));
+            if (draft != null && draft != Partner)
+            {
+                Partner.Show(false);
+                _people[index] = draft;
+            }
+            Partner.Body.Restore();
             Partner.Show(true);
             Partner.Apply(options[index], _faces[index], false);
         }
@@ -382,10 +389,10 @@ namespace CharacterStudio
                 case KeyCode.B: if (!Comparing) BodyOpen = !BodyOpen; Face.EndEdit(); return true;
                 case KeyCode.G: if (!Comparing) ClothesOpen = !ClothesOpen; Face.EndEdit(); return true;
                 case KeyCode.J: if (!Comparing) DetailsOpen = !DetailsOpen; Face.EndEdit(); return true;
-                case KeyCode.F: Page = StudioPage.Face; Sculpting = !Sculpting; DialoguePanel = false; Face.EndEdit(); return true;
+                case KeyCode.F: SetPage(StudioPage.Face, true); Sculpting = !Sculpting; DialoguePanel = false; Face.EndEdit(); return true;
                 case KeyCode.Alpha0: Zoom = 1; break;
                 case KeyCode.D: OptionsOpen = LibraryOpen = false; Face.EndEdit(); DialoguePanel = !DialoguePanel; return true;
-                case KeyCode.R: ToggleSpeech(); break;
+                case KeyCode.R when !CheckOpen: ToggleSpeech(); break;
                 case KeyCode.Alpha1: case KeyCode.Alpha2: case KeyCode.Alpha3: case KeyCode.Alpha4:
                     Select((int)key - (int)KeyCode.Alpha1);
                     return true;
@@ -400,6 +407,8 @@ namespace CharacterStudio
             _panel?.StopInput(this);
             Face.EndEdit();
             if (Avatar != _people[index]) Avatar.Show(false);
+            if (Comparing && index != Index)
+                _people[Index] = Model(Index, Outfit.Key(Face, false)) ?? _bases[Index];
             Index = index;
             _applyPending = true;
             Comparing = false;
@@ -420,6 +429,7 @@ namespace CharacterStudio
             StopSpeech();
             EndPair();
             Page = StudioPage.Face;
+            WalkPreview = false;
             Pose = StudioPose.Standing;
             WalkPaused = false;
             if (_seat != null) _seat.SetActive(false);
@@ -445,17 +455,18 @@ namespace CharacterStudio
         {
             if (!_ready) return;
             float dt = FrameSeconds;
-            Avatar.Body.Restore();
             if (Conversation != null)
             {
+                Avatar.Body.Restore();
                 if (_seat != null) _seat.SetActive(false);
                 Avatar.Apply(options[Index], Face, false);
                 FrameConversation(Conversation, dt);
                 return;
             }
             if (Editing) UpdateClothes();
+            Avatar.Body.Restore();
             if (Editing && Live && !Comparing) _previewTime += dt * Avatar.IdleRate;
-            if (!Editing && !IdlePaused) _idleTime += dt;
+            if (!Editing && !IdlePaused) _idleTime += dt * Avatar.IdleRate;
             if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
             if (Editing || _applyPending)
             {

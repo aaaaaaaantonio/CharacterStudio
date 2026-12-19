@@ -32,8 +32,33 @@ namespace CharacterStudio
         public string WardrobeNotice { get; private set; } = "";
         private int Desired => Outfit.Key(Variant ?? Face, Comparing && Variant == null);
 
-        public StyleItem? Item(string slot, int n) => Array.Find(wardrobe, i =>
-            i.slot == slot && i.number == n && i.Accepts(options[Index].Definition.RaceName));
+        public StyleItem? Item(string slot, int n) => Catalog(Index, slot, n);
+
+        private StyleItem? Catalog(int index, string slot, int n)
+        {
+            string target = TargetSlot(slot);
+            string race = options[index].Definition.RaceName;
+            return Array.Find(wardrobe, i => i != null && i.slot == slot && i.number == n &&
+                (i.recipe == null ? slot == "beard" && n == 1 : i.recipe.wardrobeSlot == target && i.Accepts(race)));
+        }
+
+        private static string TargetSlot(string slot) => slot switch
+        {
+            "hairStyle" => "Hair", "beard" => "Beard", "top" => "Chest", "bottom" => "Legs", _ => "Feet"
+        };
+
+        private bool Available(int index, FaceProfile candidate)
+        {
+            foreach (string slot in Slots)
+            {
+                int n = Outfit.Index(candidate, slot);
+                if (n != 0 && Catalog(index, slot, n) == null) return false;
+            }
+            return true;
+        }
+
+        internal bool CanWear(int number) => number == 0 || Item("top", number) != null &&
+            Item("bottom", number) != null && (number != 1 || Item("shoes", 1) != null);
 
         private StudioAvatar? Model(int i, int key) =>
             key == 0 ? _bases[i] : _looks.TryGetValue((i, key), out var model) ? model : null;
@@ -44,9 +69,14 @@ namespace CharacterStudio
             var model = Model(Index, key);
             if (model == null)
             {
-                if (!_fitting && _failure != (Index, key)) StartCoroutine(Fit(Index, key));
+                if (!_fitting && _failure != (Index, key))
+                {
+                    if (Available(Index, Variant ?? Face)) StartCoroutine(Fit(Index, key));
+                    else WardrobeNotice = "Предмет недоступен. Отмените правку";
+                }
                 return;
             }
+            _failure = null;
             WardrobeNotice = "";
             if (model == Avatar) return;
             Avatar.Show(false);
@@ -74,10 +104,7 @@ namespace CharacterStudio
                     if (n == 0) continue;
                     var item = Item(slot, n);
                     if (item == null) yield break;
-                    string target = slot switch
-                    {
-                        "hairStyle" => "Hair", "beard" => "Beard", "top" => "Chest", "bottom" => "Legs", _ => "Feet"
-                    };
+                    string target = TargetSlot(slot);
                     set.RemoveAll(r => r.wardrobeSlot == target);
                     if (item.recipe != null) set.Add(item.recipe);
                 }

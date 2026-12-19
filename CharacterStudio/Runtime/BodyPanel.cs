@@ -9,7 +9,12 @@ namespace CharacterStudio
         public bool ClothesOpen { get => Page == StudioPage.Clothes; set => SetPage(StudioPage.Clothes, value); }
         public int BodyGroup { get; set; } = StudioSettings.Frame;
         public StudioPose Pose { get; set; }
-        public bool StyleCloseup { get; set; }
+        internal int StyleTab { get; set; }
+        public bool StyleCloseup
+        {
+            get => StyleTab == 2;
+            set => StyleTab = value ? 2 : 0;
+        }
         internal bool FabricColor { get; set; }
         internal bool FullFigure => MovementOpen && WalkPreview || BodyOpen || ClothesOpen && !StyleCloseup ||
             Page == StudioPage.Face && Group == PortraitFraming.Colors && FabricColor;
@@ -70,7 +75,7 @@ namespace CharacterStudio
         private static readonly string[] Builds = { "Пропорции", "Объём", "Конечности" };
         private static readonly string[] Filters = { "Комплект", "Предметы", "Причёска" };
         private static readonly string[] Occasions = { "Базовый", "Спорт", "Прогулка" };
-        private int _clothesTab, _part;
+        private int _part;
         private FaceProfile? _clipboard;
         private string _copiedModel = "", _piece = "";
 
@@ -119,11 +124,10 @@ namespace CharacterStudio
         {
             for (int i = 0; i < Filters.Length; i++)
             {
-                bool on = _clothesTab == i;
+                bool on = v.StyleTab == i;
                 if (Button(new Rect(x + 115*i, y+96,108,35), Filters[i], on ? Pine : Stone, on ? Paper : Ink))
                 {
-                    _clothesTab = i;
-                    v.StyleCloseup = i == 2;
+                    v.StyleTab = i;
                     v.Zoom = 1;
                 }
             }
@@ -141,7 +145,7 @@ namespace CharacterStudio
                         Outfit.Pick(face, id, i);
                 }
             }
-            if (_clothesTab == 2)
+            if (v.StyleTab == 2)
             {
                 Row("hairStyle", "ПРИЧЁСКА", 5, 151);
                 if (face.Has("beard")) Row("beard", "БОРОДА", 4, 277);
@@ -150,11 +154,17 @@ namespace CharacterStudio
             else
             {
                 PoseButtons(v, x, y+141);
-                if (_clothesTab == 0)
+                if (v.StyleTab == 0)
                 {
                     Text(new Rect(x, y+202,338,25), "ВЫБРАТЬ КОМПЛЕКТ", _small, Pine);
                     for (int i = 0; i < Occasions.Length; i++)
-                        if (Button(new Rect(x, y+239+i*50,338,42), Occasions[i], Stone, Ink)) Outfit.Set(face, i);
+                    {
+                        bool enabled = GUI.enabled;
+                        GUI.enabled = enabled && v.CanWear(i);
+                        if (Button(new Rect(x, y+239+i*50,338,42), Occasions[i], Stone, GUI.enabled ? Ink : Muted))
+                            Outfit.Set(face, i);
+                        GUI.enabled = enabled;
+                    }
                     Text(new Rect(x, y+401,338,26), "Предметы можно заменить по одному", _hint, Muted);
                 }
                 else
@@ -184,12 +194,12 @@ namespace CharacterStudio
                     Text(new Rect(x,y+396,338,26), "Скопируйте вещь и смените комплект", _hint, Muted);
                 }
             }
-            if (Button(new Rect(x,y+445,338,41), _clothesTab == 2 ? "Цвет волос" : "Цвет одежды", Pine, Paper))
+            if (Button(new Rect(x,y+445,338,41), v.StyleTab == 2 ? "Цвет волос" : "Цвет одежды", Pine, Paper))
             {
                 v.ClothesOpen = false;
                 v.Group = PortraitFraming.Colors;
-                _family = _clothesTab == 2 ? 1 : 3;
-                _target = Targets[_family][_clothesTab == 1 ? _part : 0];
+                _family = v.StyleTab == 2 ? 1 : 3;
+                _target = Targets[_family][v.StyleTab == 1 ? _part : 0];
                 v.FabricColor = _family == 3;
             }
             Text(new Rect(x,y+496,338,35), v.WardrobeNotice, _hint, Muted);

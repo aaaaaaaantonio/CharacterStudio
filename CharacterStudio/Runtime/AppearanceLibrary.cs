@@ -61,7 +61,11 @@ namespace CharacterStudio
         {
             if (item == null || !Editing || Conversation != null) return false;
             var profile = Avatar.Profile(options[Index]);
-            if (!item.Apply(profile, ModelId)) { LibraryMessage = "Для другого облика"; return false; }
+            if (!item.Apply(profile, ModelId) || !Available(Index, profile))
+            {
+                LibraryMessage = "Несовместимая основа или предмет";
+                return false;
+            }
             Variant = profile;
             VariantName = item.title;
             Comparing = true;
@@ -72,7 +76,14 @@ namespace CharacterStudio
         {
             if (item == null || !Editing || Conversation != null) return false;
             int index = item.model == ModelId ? Index : Array.IndexOf(_modelIds, item.model);
-            if (index < 0 || (index != Index && group != -1) || !item.Apply(_faces[index], _modelIds[index], group))
+            if (index < 0 || (index != Index && group != -1))
+            {
+                LibraryMessage = "Несовместимая основа";
+                return false;
+            }
+            var candidate = _bases[index].Profile(options[index]);
+            if (!item.Apply(candidate, _modelIds[index]) || !Available(index, candidate) ||
+                !item.Apply(_faces[index], _modelIds[index], group))
             {
                 LibraryMessage = "Несовместимый облик";
                 return false;

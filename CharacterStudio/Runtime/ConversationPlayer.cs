@@ -45,7 +45,7 @@ namespace CharacterStudio
                 float strength = frame.Talking(role) ? .72f : .91f;
                 if (frame.Talking(role) && mood == Emotion.Surprise)
                     strength *= 1 - .8f * Mathf.SmoothStep(0, 1, frame.Elapsed - .65f);
-                Expression = _face.Express(mood, strength * actor.Expressiveness, dt * actor.Tempo);
+                Expression = frame.Finished ? default : _face.Express(mood, strength * actor.Expressiveness, dt * actor.Tempo);
                 Mouth = frame.Talking(role) ? speech : default;
                 actor.Rig.Apply(Motion, 0, Expression, Mouth);
             }

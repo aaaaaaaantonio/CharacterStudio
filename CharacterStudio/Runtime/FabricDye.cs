@@ -50,9 +50,9 @@ namespace CharacterStudio
             {
                 float y = renderer.transform.TransformPoint(positions[i]).y;
                 if (zones[i] == ToneChannel.Top)
-                    vertices[i] += normals[i] * (.014f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .012f) / .16f));
+                    vertices[i] += normals[i] * (.019f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .022f) / .18f));
                 if (zones[i] == ToneChannel.Bottom && y < floor + .27f)
-                    vertices[i] -= normals[i] * (.011f * Mathf.Clamp01((floor + .27f - y) / .13f));
+                    vertices[i] -= normals[i] * (.019f * Mathf.Clamp01((floor + .27f - y) / .105f));
             }
             mesh.vertices = vertices;
             // Работаем на копии, созданной для индивидуальной окраски глаз.

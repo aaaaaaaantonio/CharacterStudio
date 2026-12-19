@@ -46,6 +46,15 @@ namespace CharacterStudio
             public int Group { get; }
             public string Id { get; }
             public string Label { get; }
+            public int AnatomyGroup => Id switch
+            {
+                "bridge" or "tipLift" => 4,
+                "lipBow" or "leftCorner" or "rightCorner" => 5,
+                "chinTaper" => 1,
+                "outerLids" or "leftBrow" or "rightBrow" or "browAngle" or "irisFibre" or "irisRing" => 3,
+                "highCheek" or "leftCheek" or "rightCheek" => 2,
+                _ => Group < 8 ? Group : -1
+            };
             public FaceDraft Draft { get; }
 
             internal Trait(int group, string id, string label, FaceDraft draft)

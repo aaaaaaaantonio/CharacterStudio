@@ -8,18 +8,9 @@ namespace CharacterStudio
     {
         private static int Group(FaceProfile.Trait t)
         {
-            if (t.Group < 8) return t.Group;
             if (t.Group == StudioSettings.Frame || t.Group == StudioSettings.Build || t.Group == StudioSettings.Limbs)
                 return t.Id == "posture" ? -1 : 9;
-            return t.Id switch
-            {
-                "bridge" or "tipLift" => 4,
-                "lipBow" or "leftCorner" or "rightCorner" => 5,
-                "chinTaper" => 1,
-                "outerLids" or "leftBrow" or "rightBrow" or "browAngle" or "irisFibre" or "irisRing" => 3,
-                "highCheek" or "leftCheek" or "rightCheek" => 2,
-                _ => -1
-            };
+            return t.AnatomyGroup;
         }
 
         public static void Generate(FaceProfile target, FaceProfile first, FaceProfile? second,
