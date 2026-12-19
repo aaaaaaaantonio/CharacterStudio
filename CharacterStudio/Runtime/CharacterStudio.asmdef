@@ -1,0 +1,7 @@
+{
+    "name": "CharacterStudio",
+    "rootNamespace": "CharacterStudio",
+    "references": ["UMA_Core"],
+    "overrideReferences": true,
+    "precompiledReferences": []
+}
