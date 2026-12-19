@@ -4,6 +4,7 @@ Add-Type -Path @("$runtime/Dialogue.cs","$runtime/FaceMotion.cs","$runtime/LipSy
 function Assert-Scene($condition, $message) {
     if (!$condition) { throw $message }
 }
+Assert-Scene (![CharacterStudio.Conversation]::CanPlay([CharacterStudio.ConversationLine[]]@())) 'Empty conversation offered'
 $a=[CharacterStudio.ConversationLine]::new()
 $a.speaker='First'
 $a.seconds=2

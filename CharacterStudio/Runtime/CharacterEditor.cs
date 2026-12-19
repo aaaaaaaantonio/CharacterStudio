@@ -20,8 +20,9 @@ namespace CharacterStudio
         public SpeechCue[] speechCues = Array.Empty<SpeechCue>();
         public AudioSource? speaker;
         [Header("Conversation")]
-        public string firstName = "Мира", secondName = "Лев";
-        public SpokenLine[] lines = SpokenLine.Example();
+        public ConversationPreset? conversationPreset;
+        public string firstName = "Участник 1", secondName = "Участник 2";
+        public SpokenLine[] lines = Array.Empty<SpokenLine>();
         public ConversationPlayer? Conversation { get; private set; }
         public bool CanConverse => _ready && options.Length > 1 && CharacterStudio.Conversation.CanPlay(lines);
         private bool _fromRoom;
@@ -111,6 +112,7 @@ namespace CharacterStudio
             _preview.playOnAwake = false;
             _preview.spatialBlend = 0;
             SetSpeech(previewSpeech, speechCues);
+            if (conversationPreset != null) SetConversation(conversationPreset);
             _people = new StudioAvatar[options.Length];
             _faces = new FaceProfile[options.Length];
             _light = new GameObject("Portrait bounce").AddComponent<Light>();
@@ -231,6 +233,15 @@ namespace CharacterStudio
             Partner.Apply(options[index], _faces[index], false);
         }
 
+        public void SetConversation(ConversationPreset? preset)
+        {
+            EndConversation();
+            conversationPreset = preset;
+            firstName = preset != null ? preset.firstName : "Участник 1";
+            secondName = preset != null ? preset.secondName : "Участник 2";
+            lines = preset != null ? preset.CopyLines() : Array.Empty<SpokenLine>();
+        }
+
         public void StartConversation()
         {
             if (!CanConverse || Conversation != null || Comparing) return;
@@ -298,7 +309,7 @@ namespace CharacterStudio
             if (type != EventType.KeyDown) return false;
             switch (key)
             {
-                case KeyCode.T: StartConversation(); return true;
+                case KeyCode.T when CanConverse && !Comparing: StartConversation(); return true;
                 case KeyCode.Q: Yaw = Mathf.Max(-105, Yaw - 12); break;
                 case KeyCode.E: Yaw = Mathf.Min(105, Yaw + 12); break;
                 case KeyCode.Space: Smiling = !Smiling; break;

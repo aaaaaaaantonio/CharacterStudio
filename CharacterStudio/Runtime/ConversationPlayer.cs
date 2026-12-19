@@ -10,21 +10,12 @@ namespace CharacterStudio
         public AudioClip? voice;
         public override float Length => voice != null ? voice.length : seconds;
 
-        public static SpokenLine[] Example() => new[]
+        internal SpokenLine Copy()
         {
-            new SpokenLine { speaker = Role.First, text = "Лев, я нашла нашу старую камеру!",
-                mood = Emotion.Joy, response = Emotion.Surprise, reactAfter = 1.65f, seconds = 3.2f },
-            new SpokenLine { speaker = Role.Second, text = "Серьёзно? Я думал, мы её потеряли.",
-                mood = Emotion.Surprise, response = Emotion.Sadness, reactAfter = 2.45f, seconds = 3.8f },
-            new SpokenLine { speaker = Role.First, text = "А помнишь наш первый поход?",
-                mood = Emotion.Joy, response = Emotion.Joy, reactAfter = 1.32f, seconds = 2.5f },
-            new SpokenLine { speaker = Role.Second, text = "Когда мы всю ночь искали палатку?",
-                mood = Emotion.Joy, response = Emotion.Surprise, reactAfter = 1.46f, seconds = 2.6f },
-            new SpokenLine { speaker = Role.First, text = "Да! На плёнке остались те самые кадры.",
-                mood = Emotion.Joy, response = Emotion.Joy, reactAfter = 2.15f, seconds = 4 },
-            new SpokenLine { speaker = Role.Second, text = "Давай проявим её сегодня!",
-                mood = Emotion.Joy, response = Emotion.Joy, reactAfter = 1.13f, seconds = 2.2f }
-        };
+            var copy = (SpokenLine)MemberwiseClone();
+            copy.cues = cues == null ? Array.Empty<SpeechCue>() : (SpeechCue[])cues.Clone();
+            return copy;
+        }
     }
 
     public sealed class ConversationPlayer
