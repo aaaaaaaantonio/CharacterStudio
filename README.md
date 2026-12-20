@@ -1,28 +1,17 @@
-![UMA](logo.png)
+# CharacterStudio
 
-Unity Multipurpose Avatar System, or UMA for short, is a free character creation and modification system with lots of cool features. UMA was designed with flexibility in mind, so although it's primary purpose is for working with humanoid characters, its systems can be adapted to work with any model you like. So if you want to create modifiable, optimised models for use in your games. UMA is the place to start. As a community project UMA is always being improved. Although the best efforts are made to keep this wiki up to date, it relies on the spare time of helpful individuals to maintain. If you want more help or feel like chipping in then get involved with one of the community links below.
+Редактор внешности и процедурная анимация лица для персонажей UMA Human 3.0. Форму лица можно менять во время игры. Моргание, взгляд, эмоции и артикуляция накладываются поверх сохранённых черт.
 
-## Current release: UMA 3.1f5 / 3.1.5
+## Подключение
 
-UMA supports **Unity 6.3 and newer**. For everything changed since **3.1f3 / 3.1.3**, start with [What's New](UMAProject/Assets/UMA/Docs/!WhatsNewInUMA3.md#uma-31f5--changes-since-31f3) and the [complete changelog](UMAProject/Assets/UMA/CHANGELOG.md#31f5-package-version-315).
+1. Подготовьте проект с UMA и настроенным индексом ресурсов. Проверенная конфигурация — Unity 6000.7.1f1, URP 17.7.0 и UMA 3.1.7.
+2. Скопируйте [Runtime](Unity/Assets/CharacterStudio/Runtime) вместе с метаданными Unity в `Assets/CharacterStudio/`. Подключите свои пресеты и настройте [CharacterEditor](Unity/Assets/CharacterStudio/README.md#подключение).
+3. Для вызова из игры используйте [StudioHost](Unity/Assets/CharacterStudio/README.md#открытие-из-игры). Для проверки взгляда и мимики двух персонажей можно отдельно подключить [демо разговора](Unity/Assets/Demos/Conversation/README.md).
 
-Use the [installation README](UMAProject/Assets/UMA/README.md) to set up Core and matching content/plugin packages, and the [documentation index](UMAProject/Assets/UMA/Docs/!README.md) for current authoring and runtime guides.
+[Руководство и тесты](Unity/Assets/CharacterStudio/README.md) · [План развития редактора](Unity/Assets/CharacterStudio/ROADMAP.md)
 
-License:  MIT
+Ветка `codex/character-studio` содержит исходники для подключения к проекту Unity. Рабочие сборки, сцены игры, модели и голоса остаются у разработчика. В локальной среде команды запуска и проверки описаны в `README.local.md`.
 
-<table>
-  <tr>
-    <td>Git repo:</td><td>https://github.com/umasteeringgroup/UMA</td>
-  </tr>
-  <tr>
-    <td>Project board:</td><td>https://github.com/orgs/umasteeringgroup/projects/3</td>
-    </tr>
-  <tr>
-    <td>Wiki:</td><td>https://github.com/umasteeringgroup/UMA/wiki</td>
-   </tr>
-  <tr>
-    <td>Forum</td><td>http://forum.unity3d.com/threads/uma-unity-multipurpose-avatar-on-the-asset-store.219175</td>
-  </tr>
-</table>
+## Основа UMA
 
-[![UMA Intro](intro.png)](https://youtu.be/qzJeMWNEhWM)]
+Репозиторий создан как форк [umasteeringgroup/UMA](https://github.com/umasteeringgroup/UMA). [Исходное описание UMA](README-UMA.md) относится к версии в дереве форка. Условия использования ядра и ресурсов приведены в `LICENSE` и `UMAProject/Assets/UMA/CONTENT_LICENSE.md`.
