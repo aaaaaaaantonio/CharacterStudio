@@ -204,4 +204,21 @@ foreach ($fault in 'unknown','version','duplicate','null','empty','missing','rep
 if (!$target.Redo() -or !$eyeDoc.Apply($target,'human') -or $target.Read('rightLash') -ne .25 -or
     $target.Read('leftPupil') -ne [single]0.76) {throw 'v4 roundtrip'}
 'STUDIO_LOOK_V4_OK legacy 6 optional eyes rollback'
+if (!$target.Has('restCorners')) {throw 'missing rest block'}
+$target.Commit()
+[CharacterStudio.StudioSettings]::SetRest($target,.31,.62,.74)
+if (!$target.Undo() -or $target.CanUndo -or !$target.Redo()) {throw 'one rest preset'}
+$current=[CharacterStudio.StudioLook]::Capture($target,'human','Rest')
+$rest=@($current.extensions | Where-Object id -CEQ 'rest')
+if ($rest.Count -ne 1 -or $rest[0].fields.Length -ne 3 -or $rest[0].version -ne 1 -or
+    ($rest[0].fields.id -join ' ') -cne 'restBrow restCorners restEyes') {throw 'rest fields'}
+$eyeDoc.extensions=@($eyes[0])
+if (!$eyeDoc.Apply($target,'human') -or $target.Read('restCorners') -ne .5 -or
+    $target.Read('leftPupil') -ne [single]0.76) {throw 'previous v4 eye document'}
+if (!$current.Apply($target,'human',[CharacterStudio.StudioSettings]::Rest) -or
+    $target.Read('restBrow') -ne [single]0.31 -or $target.Read('restEyes') -ne [single]0.62 -or
+    $target.Read('restCorners') -ne [single]0.74 -or !$target.Undo()) {throw 'rest partial restore'}
+$rest[0].fields=$rest[0].fields[0..1]
+if ($current.Apply($target,'human') -or !$target.CanRedo -or $target.Read('restCorners') -ne .5) {throw 'partial rest data'}
+'STUDIO_LOOK_REST_OK prior v4 partial restore undo'
 'STUDIO_LOOK_OK fields ids partial invalid rollback local nose'

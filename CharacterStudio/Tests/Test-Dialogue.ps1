@@ -56,3 +56,23 @@ if ($track.At(.41).JawOpening($surprise) -ne 0 -or
 [Array]::Reverse($cues)
 try { [void][CharacterStudio.LipSync]::new($cues); throw 'Unsorted markers accepted' } catch [ArgumentException] {}
 "STUDIO_DIALOGUE_OK expressions=$($poses.Count) gaze idle audio silence timing seek"
+$neutral=[CharacterStudio.ExpressionPose]::new()
+$rest=[CharacterStudio.RestExpression]::Compose($neutral,.5,.5,.7)
+if ($rest.Corners -le 0 -or $rest.Jaw -ne 0 -or $rest.Eyes -ne 0) {throw 'rest smile'}
+foreach ($pose in $poses) {
+    $same=[CharacterStudio.RestExpression]::Compose($pose,.5,.5,.5)
+    if (!$same.Equals($pose)) {throw 'neutral changed emotion'}
+    foreach ($limit in -1,0,.7,1,2,[float]::NaN,[float]::PositiveInfinity) {
+        $mix=[CharacterStudio.RestExpression]::Compose($pose,$limit,$limit,$limit)
+        foreach ($value in $mix.Inner,$mix.Outer,$mix.Furrow,$mix.Eyes,$mix.Corners,$mix.Jaw) {
+            if (![float]::IsFinite($value) -or [math]::Abs($value) -gt 1) {throw 'unbounded expression'}
+        }
+        if ($mix.LidAt(1) -ne 0 -or $mix.LidAt(0) -ne $mix.Eyes -or
+            $track.At(.41).JawOpening($mix) -ne 0 -or $mix.Jaw -ne $pose.Jaw) {throw 'blink or contact'}
+    }
+    foreach ($repeat in 1..10) {
+        $fresh=[CharacterStudio.RestExpression]::Compose($neutral,.5,.5,.7)
+        if (!$fresh.Equals($rest)) {throw 'rest drift'}
+    }
+}
+'STUDIO_REST_OK neutral blink contact repeat 6 moods'

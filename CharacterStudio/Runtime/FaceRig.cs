@@ -76,10 +76,11 @@ namespace CharacterStudio
                 _eye.Turn(frame.Pitch, frame.Yaw);
                 // Отдельная форма открытого глаза затухает к моменту смыкания век.
                 float aperture = lid * (1 - blink);
-                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow + mood.Eyes * (mood.Eyes > 0 ? 6.4f : 2f), -25.6f, blink)
-                    + 11.6f * aperture);
+                float liftEyes = mood.LidAt(blink);
+                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow, -25.6f, blink)
+                    + liftEyes * (mood.Eyes > 0 ? 6.4f : 2f) + 11.6f * aperture);
                 _upper.Move(-.00068f * blink, 0, .00038f * blink);
-                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight - 2.45f * mood.Eyes, 11.4f, blink) - 3.2f * aperture);
+                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight, 11.4f, blink) - 2.45f * liftEyes - 3.2f * aperture);
 
                 float lift = (.0026f - _sign * .00065f) * frame.Brow;
                 _inner.Move(.64f * lift + .0072f * mood.Inner, -_sign * .0043f * mood.Furrow);
@@ -105,10 +106,17 @@ namespace CharacterStudio
         private Vector3 _lidUp;
         private float _leftLid, _rightLid;
 
-        internal void Lids(FaceProfile profile, bool original)
+        private float _restBrow = .5f, _restEyes = .5f, _restCorners = .5f;
+        public ExpressionPose DisplayedExpression { get; private set; }
+
+        internal void Configure(FaceProfile profile, bool original)
         {
-            _leftLid = profile.Has("leftLid") ? profile.Read("leftLid", original) - .5f : 0;
-            _rightLid = profile.Has("rightLid") ? profile.Read("rightLid", original) - .5f : 0;
+            float Read(string id) => profile.Has(id) ? profile.Read(id, original) : .5f;
+            _restBrow = Read("restBrow");
+            _restEyes = Read("restEyes");
+            _restCorners = Read("restCorners");
+            _leftLid = Read("leftLid") - .5f;
+            _rightLid = Read("rightLid") - .5f;
         }
         internal event System.Action<Vector3, float, Vector3, Vector3>? LidPose;
         public Vector3 CurrentEyes => (_left.Eye + _right.Eye) * .5f;
@@ -139,8 +147,15 @@ namespace CharacterStudio
         // Каждый кадр считается от базы. Повороты и сдвиги не накапливаются.
         public void Apply(FaceMotion frame, float smile) => Apply(frame, smile, default, default);
 
-        public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth)
+        public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth) =>
+            Pose(frame, smile, RestExpression.Compose(mood, _restBrow, _restEyes, _restCorners), mouth, _leftLid, _rightLid);
+
+        internal void WithoutRest(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth) =>
+            Pose(frame, smile, mood, mouth, _leftLid, _rightLid);
+
+        private void Pose(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth, float leftLid, float rightLid)
         {
+            DisplayedExpression = mood;
             float weight = float.IsFinite(smile) ? Mathf.SmoothStep(0, 1, smile) : 0;
             _head.Turn(frame.Nod, frame.Turn, frame.Tilt);
             // Смыкание губ на согласных важнее приоткрытого рта при удивлении.
@@ -149,11 +164,12 @@ namespace CharacterStudio
             _jaw.Turn(-7.3f * opening);
             _upperLip.Move(.0016f * opening, 0, .0026f * round);
             _lowerLip.Move(-.0012f * opening, 0, .0025f * round);
-            _left.Apply(frame, weight, mood, mouth, _leftLid);
-            _right.Apply(frame, weight, mood, mouth, _rightLid);
+            _left.Apply(frame, weight, mood, mouth, leftLid);
+            _right.Apply(frame, weight, mood, mouth, rightLid);
             LidPose?.Invoke(_headBone.TransformDirection(_lidUp), Mathf.Clamp01(frame.Blink), _left.Eye, _right.Eye);
         }
 
-        public void Restore() => Apply(default, 0);
+        // Техническая база для захвата костей исключает и позу, и поправки раскрытия век.
+        public void Restore() => Pose(default, 0, default, default, 0, 0);
     }
 }

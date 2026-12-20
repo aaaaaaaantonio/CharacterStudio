@@ -15,6 +15,7 @@ namespace CharacterStudio
             if (page != StudioPage.Movement || !visible) EndPair();
             if (page != StudioPage.Movement || !visible) WalkPreview = false;
             Page = visible ? page : StudioPage.Face;
+            if (Page != StudioPage.Movement) RestTools = false;
             if (Page != StudioPage.Details) GazeFixed = false;
             else if (DetailGroup == StudioSettings.Iris) FrameEyes();
             if (Page != StudioPage.Face) Sculpting = false;
@@ -45,7 +46,7 @@ namespace CharacterStudio
             Group = 3;
             Zoom = Mathf.Max(Zoom, PortraitFraming.DetailZoom);
         }
-        internal int ActiveGroup => FamilyOpen ? StudioSettings.Age : MovementOpen ? StudioSettings.Movement :
+        internal int ActiveGroup => FamilyOpen ? StudioSettings.Age : MovementOpen ? (RestTools ? StudioSettings.Rest : StudioSettings.Movement) :
             BodyOpen ? BodyGroup : DetailsOpen ? DetailGroup : Group;
     }
 

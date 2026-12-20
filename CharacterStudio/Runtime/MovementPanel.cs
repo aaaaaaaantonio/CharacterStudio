@@ -6,6 +6,24 @@ namespace CharacterStudio
     public partial class CharacterEditor
     {
         public bool MovementOpen { get => Page == StudioPage.Movement; set => SetPage(StudioPage.Movement, value); }
+        private bool _restTools;
+        public bool RestTools
+        {
+            get => MovementOpen && _restTools;
+            set
+            {
+                NeutralPreview = false;
+                _restTools = value && MovementOpen;
+                if (!_restTools) return;
+                EndPair();
+                WalkPreview = false;
+                Pose = StudioPose.Standing;
+                Group = 5;
+                Zoom = 1.24f;
+                Face.EndEdit();
+            }
+        }
+        public bool NeutralPreview { get; set; }
         public bool PairActive => Editing && MovementOpen && _pair && options.Length > 1;
         public bool WalkPreview
         {
@@ -33,6 +51,7 @@ namespace CharacterStudio
             if (!show) { EndPair(); return; }
             if (!Editing || options.Length < 2 || Conversation != null || Comparing || Fitting) return;
             MovementOpen = true;
+            RestTools = false;
             WalkPreview = false;
             ShowPartner();
             _listenerPreview.Reset();
@@ -110,14 +129,80 @@ namespace CharacterStudio
 
     internal sealed partial class FacePanel
     {
+        // Направление задаёт соотношение трёх черт. Силу вычисляем из самого черновика.
+        private static readonly Vector3[] RestPresets =
+        {
+            new(.16f,-.21f,1), new(-.14f,-1,.16f), new(-1,-.38f,-.23f)
+        };
+        private static readonly string[] RestNames = { "Улыбка", "Спокойное", "Внимание" };
+        private Vector3 _restDirection;
+
+        private void RestControls(CharacterEditor viewer, float x, float y)
+        {
+            var face = viewer.Face;
+            if (Button(new Rect(x,y+98,110,36),"К движению",Stone,Ink))
+            {
+                viewer.RestTools = false;
+                return;
+            }
+            if (Button(new Rect(x+116,y+98,222,36),viewer.NeutralPreview ? "Вернуть выражение" : "Показать без мимики",
+                viewer.NeutralPreview ? Gold : Stone,Ink)) viewer.NeutralPreview = !viewer.NeutralPreview;
+            var offsets = new Vector3(face.Read("restBrow"), face.Read("restEyes"), face.Read("restCorners"))*2 - Vector3.one;
+            float amount = Mathf.Max(Mathf.Abs(offsets.x), Mathf.Max(Mathf.Abs(offsets.y), Mathf.Abs(offsets.z)));
+            Vector3 direction = amount > .0001f ? offsets/amount : RestPresets[0];
+            for (int i=0; i<RestNames.Length; i++)
+            {
+                bool on = amount > 0 && (direction - RestPresets[i]).sqrMagnitude < .00001f;
+                if (!Button(new Rect(x+i*115,y+143,108,36),RestNames[i],on ? Pine : Stone,on ? Paper : Ink)) continue;
+                var values = (Vector3.one + RestPresets[i]*.62f)*.5f;
+                viewer.NeutralPreview = false;
+                StudioSettings.SetRest(face,values.x,values.y,values.z);
+            }
+            Text(new Rect(x,y+190,270,24),"Сила выражения",_label,Ink);
+            Text(new Rect(x+274,y+190,64,24),Mathf.RoundToInt(amount*100)+"%",_button,Pine);
+            var track = new Rect(x,y+215,338,28);
+            var type = Event.current.type;
+            if (Drag(track,out var point))
+            {
+                if (type == EventType.MouseDown)
+                {
+                    _restDirection = direction;
+                    viewer.NeutralPreview = false;
+                    face.BeginEdit();
+                }
+                amount = Mathf.InverseLerp(x+9,x+329,point.x);
+                var value = (Vector3.one + _restDirection*amount)*.5f;
+                face.Control("restBrow").Value = value.x;
+                face.Control("restEyes").Value = value.y;
+                face.Control("restCorners").Value = value.z;
+                if (type == EventType.MouseUp) face.EndEdit();
+            }
+            Fill(new Rect(x+9,y+227,320,4),Line,2);
+            Fill(new Rect(x+9,y+227,320*amount,4),Pine,2);
+            Fill(new Rect(x+320*amount,y+220,18,18),Pine,9);
+            Fill(new Rect(x+5+320*amount,y+225,8,8),Paper,4);
+            float row = y+252;
+            foreach (var t in face.All)
+            {
+                if (t.Group != StudioSettings.Rest) continue;
+                Slider(face,t,x,row,viewer.Comparing);
+                row += 64;
+            }
+            if (Button(new Rect(x,y+460,338,42),viewer.Speaking ? "Остановить    R" : "Голосовая проба    R",Pine,Paper))
+                viewer.ToggleSpeech();
+            Text(new Rect(x,y+507,338,28), viewer.NeutralPreview ?
+                "Показана форма без выражения" : "Пауза в речи возвращает лицо к покою",_hint,Muted);
+        }
+
         private void Movement(CharacterEditor v, float x, float y)
         {
+            if (v.RestTools) { RestControls(v,x,y); return; }
             if (Button(new Rect(x,y+98,108,38),"Покой", !v.WalkPreview && !v.PairActive ? Gold : Stone,Ink))
             {
                 v.PreviewPair(false);
                 v.WalkPreview = false;
                 v.Live = true;
-                v.Zoom = 1;
+                v.RestTools = true;
             }
             if (Button(new Rect(x+115,y+98,108,38),"Походка", v.WalkPreview ? Gold : Stone,Ink))
             {
@@ -139,8 +224,7 @@ namespace CharacterStudio
             string text = v.Speaking ? "Остановить    R" :
                 v.previewSpeech == null ? "Голосовая проба    R" : "Произнести    R";
             if (Button(new Rect(x,y+460,338,42),text,Pine,Paper)) v.ToggleSpeech();
-            Text(new Rect(x,y+507,338,28), v.previewSpeech == null ?
-                "Синтез гласных    ·    А   И   У" : "Запись и движение губ", _hint,Muted);
+            if (Button(new Rect(x,y+510,338,32),"Выражение в покое",Stone,Ink)) v.RestTools = true;
         }
     }
 }

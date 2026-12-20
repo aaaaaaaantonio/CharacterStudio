@@ -25,7 +25,19 @@ namespace CharacterStudio
             profile.EndEdit();
         }
 
-        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22;
+        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22, Rest = 23;
+
+        public static void SetRest(FaceProfile profile, float brow, float eyes, float corners)
+        {
+            static bool Valid(float v) => v >= 0 && v <= 1;
+            if (!Valid(brow) || !Valid(eyes) || !Valid(corners) ||
+                !profile.Has("restBrow") || !profile.Has("restEyes") || !profile.Has("restCorners")) return;
+            profile.BeginEdit();
+            profile.Control("restBrow").Value = brow;
+            profile.Control("restEyes").Value = eyes;
+            profile.Control("restCorners").Value = corners;
+            profile.EndEdit();
+        }
 
         public static void Attach(FaceProfile profile) => Attach(profile, null);
 
@@ -108,6 +120,9 @@ namespace CharacterStudio
             Pair("IrisDetail", "Волокна радужки");
             Pair("Lid", "Раскрытие века");
             Pair("Lash", "Длина ресниц");
+            profile.Define(Rest, "restBrow", "Положение бровей", .5f, extension: "rest");
+            profile.Define(Rest, "restEyes", "Раскрытие глаз", .5f, extension: "rest");
+            profile.Define(Rest, "restCorners", "Уголки губ", .5f, extension: "rest");
         }
     }
 }

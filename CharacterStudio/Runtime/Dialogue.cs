@@ -19,6 +19,9 @@ namespace CharacterStudio
             Jaw = jaw;
         }
 
+        // В момент смыкания угол века не зависит от выражения.
+        public float LidAt(float blink) => Eyes * (1 - (float.IsFinite(blink) ? Math.Clamp(blink, 0, 1) : 0));
+
         internal static ExpressionPose For(Emotion emotion) => emotion switch
         {
             Emotion.Joy => new(.13f, .34f, 0, -.38f, 1, 0),
@@ -28,6 +31,20 @@ namespace CharacterStudio
             Emotion.Fear => new(1, .36f, .72f, .77f, -.56f, .33f),
             _ => default
         };
+    }
+
+    public static class RestExpression
+    {
+        public static ExpressionPose Compose(ExpressionPose transient, float brow, float eyes, float corners)
+        {
+            static float Offset(float x) => float.IsFinite(x) ? Math.Clamp(x, 0, 1) - .5f : 0;
+            // Чем сильнее временная реакция, тем меньше свободный ход поверх неё.
+            static float Blend(float reaction, float offset) => reaction + (1 - MathF.Abs(reaction)) * offset;
+            float b = Offset(brow);
+            return new ExpressionPose(Blend(transient.Inner, b*.86f), Blend(transient.Outer, b*.74f),
+                Blend(transient.Furrow, MathF.Max(0, -b)*.62f), Blend(transient.Eyes, Offset(eyes)*.85f),
+                Blend(transient.Corners, Offset(corners)*1.12f), transient.Jaw);
+        }
     }
 
     // Состояние реакции принадлежит одному лицу. Положение цели задано в осях корпуса.

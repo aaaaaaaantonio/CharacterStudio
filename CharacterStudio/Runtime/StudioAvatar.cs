@@ -103,7 +103,7 @@ namespace CharacterStudio
             Tempo = .42f + 1.16f * face.Read("response", original);
             IdleRate = .55f + .9f * face.Read("idle", original);
             Pitch = Mathf.Pow(2, (face.Read("pitch", original) - .5f) * .8f);
-            _rig.Lids(face, original);
+            _rig.Configure(face, original);
             Palette.Apply(face,original,hideScalp);
             if (_pigment == null)
             {

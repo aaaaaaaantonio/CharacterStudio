@@ -51,3 +51,18 @@ Assert-Scene (![CharacterStudio.Conversation]::CanPlay([CharacterStudio.Conversa
 $b.cues=@([CharacterStudio.SpeechCue]::new(.1, 'Soft'), [CharacterStudio.SpeechCue]::new(.2, 'Rest'))
 Assert-Scene ([CharacterStudio.Conversation]::CanPlay([CharacterStudio.ConversationLine[]]@($a,$b))) 'Valid dialogue rejected'
 Write-Output 'STUDIO_CONVERSATION_TIMING_OK'
+$actor=[CharacterStudio.Dialogue]::new()
+foreach ($role in 'First','Second') {
+    $corner=if($role -eq 'First'){.7}else{.32}
+    $base=[CharacterStudio.RestExpression]::Compose([CharacterStudio.ExpressionPose]::new(),.45,.61,$corner)
+    foreach ($stop in $false,$true) {
+        foreach ($i in 1..40) {$spoken=$actor.Express($answer.Mood($role),.9,.05)}
+        $during=[CharacterStudio.RestExpression]::Compose($spoken,.45,.61,$corner)
+        Assert-Scene (!$during.Equals($base)) 'No role reaction'
+        if ($stop) {$actor.Reset()}
+        foreach ($i in 1..40) {$settled=$actor.Express($end.Mood($role),1,.05)}
+        $after=[CharacterStudio.RestExpression]::Compose($settled,.45,.61,$corner)
+        Assert-Scene ($after.Equals($base)) "Rest after exit $role $stop"
+    }
+}
+'STUDIO_REST_ROLES_OK two roles end cancel'

@@ -345,7 +345,7 @@ namespace CharacterStudio
             if (Button(forward, "Вперёд", Stone, GUI.enabled ? Pine : Muted)) viewer.Face.Redo();
             GUI.enabled = active;
             bool shaping = viewer.Sculpting && !colors && !extra && !dialogue;
-            Text(new Rect(x, y + 44, 225, 40), family ? "Сходство" : movement ? "Движение" :
+            Text(new Rect(x, y + 44, 225, 40), family ? "Сходство" : viewer.RestTools ? "Выражение" : movement ? "Движение" :
                 body ? "Фигура" : clothes ? "Стиль" : details ? "Детали" : dialogue ? "Диалог" : colors ? "Палитра RGB" : shaping ? "Форма лица" : "Черты лица", _title, Ink);
             if (shaping)
             {

@@ -230,6 +230,7 @@ namespace CharacterStudio
             if (Speaking) StopSpeech();
             else
             {
+                NeutralPreview = false;
                 _preview.clip = previewSpeech != null ? previewSpeech : _sample ??= Vowels();
                 _preview.pitch = Avatar.Pitch;
                 _preview.Play();
@@ -308,6 +309,7 @@ namespace CharacterStudio
             var player = new ConversationPlayer(lines, _preview);
             HairHidden = false;
             GazeFixed = false;
+            RestTools = false;
             _fromRoom = !Editing;
             Open();
             StopSpeech();
@@ -426,6 +428,7 @@ namespace CharacterStudio
             {
                 HairHidden = false;
                 GazeFixed = false;
+                NeutralPreview = false;
                 _turnTime = -1;
                 _resetHair = true;
             }
@@ -452,6 +455,7 @@ namespace CharacterStudio
             StopSpeech();
             EndPair();
             Page = StudioPage.Face;
+            RestTools = false;
             Sculpting = false;
             WalkPreview = false;
             Pose = StudioPose.Standing;
@@ -522,6 +526,10 @@ namespace CharacterStudio
             }
             if (Comparing) _turnTime = -1;
             if (Editing && CheckOpen) CheckPose(dt);
+            else if (Editing && RestTools && NeutralPreview)
+                Avatar.Rig.WithoutRest(default, 0, default, default);
+            else if (Editing && (Sculpting || DetailsOpen && DetailGroup is StudioSettings.Contour or StudioSettings.Asymmetry or StudioSettings.Iris))
+                Avatar.Rig.WithoutRest(CurrentMotion, Expression * Avatar.Expressiveness, CurrentEmotion, CurrentMouth);
             else Avatar.Rig.Apply(CurrentMotion, Expression * Avatar.Expressiveness, CurrentEmotion, CurrentMouth);
             bool simulate = HairPhysics && !_resetHair && !Comparing;
             bool paused = Editing ? FullFigure && WalkPaused || CheckOpen && !PreviewPlaying : IdlePaused;
