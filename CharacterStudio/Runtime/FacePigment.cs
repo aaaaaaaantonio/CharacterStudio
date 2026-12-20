@@ -117,7 +117,7 @@ namespace CharacterStudio
             _surface.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
-        public void Apply(FaceProfile profile, bool original)
+        public void Apply(FaceProfile profile, bool original, bool hideScalp)
         {
             float Value(string id) => profile.Read(id, original);
             var marks = new Vector4(Value("freckles"), Value("blemish"), Value("liner"), Value("scar"));
@@ -134,7 +134,7 @@ namespace CharacterStudio
             }
 
             var root = !original && profile.Rgb(ToneChannel.Roots) >= 0 ? ToneChannel.Roots : ToneChannel.Hair;
-            _material.SetColor("_Hairline", Pigment(root, 1));
+            _material.SetColor("_Hairline", Pigment(root, hideScalp ? 0 : 1));
             _material.SetColor("_Lips", Pigment(ToneChannel.Lips, Value("lipPigment")));
             _material.SetColor("_Blush", Pigment(ToneChannel.Blush, Value("blush")));
             _material.SetColor("_Shadow", Pigment(ToneChannel.Shadow, Value("eyeShadow")));

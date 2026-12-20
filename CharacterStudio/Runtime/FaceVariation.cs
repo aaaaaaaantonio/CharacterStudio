@@ -7,12 +7,13 @@ namespace CharacterStudio
     public sealed class FaceVariation
     {
         private int _pins;
+        internal int Mask => _pins;
         public uint Seed { get; set; } = 1;
 
-        public bool Locked(int group) => (uint)group < 9 && (_pins & (1 << group)) != 0;
+        public bool Locked(int group) => (uint)group < 18 && (_pins & (1 << group)) != 0;
         public void Toggle(int group)
         {
-            if ((uint)group < 9) _pins ^= 1 << group;
+            if ((uint)group < 18) _pins ^= 1 << group;
         }
 
         public void Similar(FaceProfile profile, uint seed)
@@ -32,7 +33,7 @@ namespace CharacterStudio
                 var d = t.Draft;
                 d.Value += offset * (d.Max - d.Min);
             }
-            if (!Locked(8))
+            if (!Locked(8) && !Locked(3))
             {
                 int eye = (int)(Next() % FaceProfile.ToneCount) + 1;
                 profile.RestoreTones(profile.Tone(ToneChannel.Skin), profile.Tone(ToneChannel.Hair), eye);

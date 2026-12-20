@@ -94,19 +94,21 @@ namespace CharacterStudio
             return true;
         }
 
-        public void Apply(UMAPreset preset, FaceProfile face, bool original)
+        public void Apply(UMAPreset preset, FaceProfile face, bool original) => Apply(preset,face,original,false);
+
+        internal void Apply(UMAPreset preset, FaceProfile face, bool original, bool hideScalp)
         {
             Expressiveness = .37f + 1.26f * face.Read("expressive", original);
             Tempo = .42f + 1.16f * face.Read("response", original);
             IdleRate = .55f + .9f * face.Read("idle", original);
             Pitch = Mathf.Pow(2, (face.Read("pitch", original) - .5f) * .8f);
-            Palette.Apply(face, original);
+            Palette.Apply(face,original,hideScalp);
             if (_pigment == null)
             {
                 _pigment = new FacePigment(this);
                 _pigment.Create(_avatar);
             }
-            _pigment.Apply(face, original);
+            _pigment.Apply(face,original,hideScalp);
             bool changed = _preset != preset;
             if (changed)
             {

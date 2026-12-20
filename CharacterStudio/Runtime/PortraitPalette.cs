@@ -188,8 +188,9 @@ namespace CharacterStudio
             return false;
         }
 
-        public void Apply(FaceProfile profile, bool original)
+        public void Apply(FaceProfile profile, bool original, bool hideScalp)
         {
+            _hair.HideScalp(hideScalp);
             int wrist = Outfit.Index(profile, "wrist", original);
             bool changed = !_ready || _wrist != wrist;
             _wrist = wrist;

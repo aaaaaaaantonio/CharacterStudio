@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $r="$PSScriptRoot/../Runtime"
-Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/Outfit.cs","$r/FamilyTraits.cs"
+Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/Outfit.cs","$r/FamilyTraits.cs","$r/FaceVariation.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach ($id in 'mouthSize','headWidth','noseWidth','eyeSize') { $dna[$id]=0.5 }
 function New-TestFace {
@@ -31,4 +31,18 @@ if (!$dest.Undo() -or $dest.Read('noseWidth') -ne 0.5) {throw 'undo'}
 if ($dest.Read('noseWidth') -ne $x) {throw 'repeatability'}
 [CharacterStudio.FamilyTraits]::Generate($dest,$a,$null,0.9,43,16)
 if ($dest.Read('noseWidth') -ne $x -or $dest.Rgb('Skin') -ne 0x0312A0) {throw 'pins or single source'}
+$pins=[CharacterStudio.FaceVariation]::new()
+$a.SetRgb('Hair',0x375261)
+$a.SetRgb('Eyes',0x2F4858)
+$a.Control('height').Value=.75
+$child=New-TestFace
+foreach ($zone in 3,9,12) { $pins.Toggle($zone) }
+[CharacterStudio.FamilyTraits]::GeneratePinned($child,$a,$null,1,1,$pins)
+if ($child.Read('height') -le .65 -or $child.Rgb('Skin') -ne -1 -or $child.Rgb('Hair') -ne -1 -or $child.Rgb('Eyes') -ne -1) {throw 'independent skin hair eye pins'}
+if (!$child.Undo()) {throw 'undo pinned'}
+foreach ($zone in 3,9,12,14) { $pins.Toggle($zone) }
+[CharacterStudio.FamilyTraits]::GeneratePinned($child,$a,$null,1,1,$pins)
+if ($child.Read('height') -ne .5 -or $child.Rgb('Skin') -ne 0x0312A0 -or $child.Rgb('Hair') -ne 0x375261 -or $child.Rgb('Eyes') -ne 0x2F4858) {throw 'independent figure pin'}
+[CharacterStudio.FamilyTraits]::Generate($child,$a,$null,1,1,512)
+if ($child.Read('height') -ne .5) {throw 'legacy figure pin'}
 'STUDIO_FAMILY_OK two one repeatable pins cosmetics excluded'

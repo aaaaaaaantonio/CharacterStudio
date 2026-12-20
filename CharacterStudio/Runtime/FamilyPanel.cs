@@ -25,9 +25,7 @@ namespace CharacterStudio
                 a = From(0);
             }
             if (a == null) return false;
-            int pins = 0;
-            for (int i = 0; i < 9; i++) if (Variation.Locked(i)) pins |= 1 << i;
-            FamilyTraits.Generate(Face, a, b, firstWeight, seed, pins);
+            FamilyTraits.GeneratePinned(Face, a, b, firstWeight, seed, Variation);
             FamilyNotice = (b == null ? "По A" : "По A и B") + "    ·    вариант " + seed;
             return true;
         }

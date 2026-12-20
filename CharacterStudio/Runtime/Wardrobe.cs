@@ -34,6 +34,9 @@ namespace CharacterStudio
 
         public StyleItem? Item(string slot, int n) => Catalog(Index, slot, n);
 
+        internal bool OriginalItem(string slot, int n) => n == 0 ||
+            Item(slot,n)?.recipe is { } recipe && options[Index].WardrobeRecipes.Contains(recipe);
+
         private StyleItem? Catalog(int index, string slot, int n)
         {
             string target = TargetSlot(slot);
@@ -91,18 +94,54 @@ namespace CharacterStudio
         {
             _fitting = true;
             WardrobeNotice = "Примерка…";
-            var copy = Instantiate(options[index]);
-            GameObject? go = null;
             bool stored = false;
             try
             {
-                var set = copy.WardrobeRecipes.Where(r => r != null).ToList();
-                var face = Variant ?? Face;
-                foreach (string slot in Slots)
+                yield return Assemble(index, key, (avatar, dca) =>
                 {
-                    int n = Outfit.Index(face, slot);
+                    avatar.Root.position = Stage;
+                    PrepareModel(avatar, dca);
+                    avatar.Show(false);
+                    _looks.Add((index, key), avatar);
+                    stored = true;
+                    // В памяти остаются принятые и последние примеренные комплекты.
+                    foreach (var stale in _looks.Where(p => p.Value != avatar && !_people.Contains(p.Value)
+                        && !_acceptedModels.Contains(p.Value)).Take(Math.Max(0, _looks.Count - 5)).ToArray())
+                    {
+                        _looks.Remove(stale.Key);
+                        ForgetModel(stale.Value);
+                        stale.Value.Release();
+                        Destroy(stale.Value.Root.gameObject);
+                    }
+                });
+            }
+            finally
+            {
+                if (!stored)
+                {
+                    _failure = (index, key);
+                    WardrobeNotice = "Предмет недоступен. Отмените правку";
+                }
+                _fitting = false;
+            }
+        }
+
+        // Для карточек и примерки используем одинаковые предметы. Модель карточки
+        // остаётся вне сцены портрета и не регистрируется среди участников.
+        private IEnumerator Assemble(int index, int key, Action<StudioAvatar,DynamicCharacterAvatar> ready)
+        {
+            var copy = Instantiate(options[index]);
+            GameObject? go = null;
+            bool handedOff = false;
+            try
+            {
+                var set = copy.WardrobeRecipes.Where(r => r != null).ToList();
+                for (int i = 0; i < Slots.Length; i++)
+                {
+                    string slot = Slots[i];
+                    int n = (key >> (4 * i)) & 15;
                     if (n == 0) continue;
-                    var item = Item(slot, n);
+                    var item = Catalog(index, slot, n);
                     if (item == null) yield break;
                     string target = TargetSlot(slot);
                     set.RemoveAll(r => r.wardrobeSlot == target);
@@ -127,32 +166,14 @@ namespace CharacterStudio
                 var animator = go.GetComponent<Animator>();
                 if (animator != null) animator.enabled = false;
                 foreach (var chain in go.GetComponentsInChildren<UMAChainJiggle>(true)) chain.enabled = false;
-                go.transform.position = Stage;
                 var avatar = new StudioAvatar(dca, options[index]);
-                PrepareModel(avatar, dca);
-                avatar.Show(false);
-                _looks.Add((index, key), avatar);
-                stored = true;
-                // В памяти остаются принятые и последние примеренные комплекты.
-                foreach (var stale in _looks.Where(p => p.Value != avatar && !_people.Contains(p.Value)
-                    && !_acceptedModels.Contains(p.Value)).Take(Math.Max(0, _looks.Count - 5)).ToArray())
-                {
-                    _looks.Remove(stale.Key);
-                    ForgetModel(stale.Value);
-                    stale.Value.Release();
-                    Destroy(stale.Value.Root.gameObject);
-                }
+                ready(avatar, dca);
+                handedOff = true;
             }
             finally
             {
-                if (!stored)
-                {
-                    if (go != null) Destroy(go);
-                    _failure = (index, key);
-                    WardrobeNotice = "Предмет недоступен. Отмените правку";
-                }
+                if (!handedOff && go != null) Destroy(go);
                 Destroy(copy);
-                _fitting = false;
             }
         }
 

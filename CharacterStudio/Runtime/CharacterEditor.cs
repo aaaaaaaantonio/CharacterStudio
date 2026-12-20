@@ -101,7 +101,7 @@ namespace CharacterStudio
             set { if (float.IsFinite(value)) _zoom = Mathf.Clamp(value, 1, PortraitFraming.MaxZoom); }
         }
 
-        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing && !FullFigure && !HairView
+        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing && !FullFigure && !HairView && !OptionsOpen
             ? PortraitFraming.Hit(Avatar, portraitCamera, screen) : -1;
 
         public bool PickFeature(Vector2 screen, bool focus)
@@ -473,13 +473,15 @@ namespace CharacterStudio
                 return;
             }
             if (Editing) UpdateClothes();
+            UpdateCards();
             Avatar.Body.Restore();
             if (Editing && Live && !Comparing) _previewTime += dt * Avatar.IdleRate;
             if (!Editing && !IdlePaused) _idleTime += dt * Avatar.IdleRate;
             if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
             if (Editing || _applyPending)
             {
-                Avatar.Apply(options[Index], Variant ?? Face, Comparing && Variant == null);
+                Avatar.Apply(options[Index], Variant ?? Face, Comparing && Variant == null,
+                    Editing && OptionsOpen && Section == PresetSection.Ears);
                 _applyPending = false;
             }
             PlaceAvatar();
@@ -527,6 +529,7 @@ namespace CharacterStudio
                 if (PairActive) { FramePair(behindPanel); return; }
                 float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
                 var target = PortraitFraming.Center(Avatar, LockedGroup ?? Group, Zoom, rotation);
+                if (OptionsOpen && Section == PresetSection.Cut) { size *= 1.17f; target -= Vector3.up*.034f; }
                 if (HairView)
                 {
                     size *= 1.55f;

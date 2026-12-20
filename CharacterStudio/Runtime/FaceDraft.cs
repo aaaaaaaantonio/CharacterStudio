@@ -72,6 +72,7 @@ namespace CharacterStudio
         private readonly int[] _tones = new int[ChannelCount], _acceptedTones = new int[ChannelCount];
         private readonly List<Snapshot> _past = new(), _future = new();
         private Snapshot? _before;
+        internal int Revision { get; private set; }
         public bool CanUndo => _past.Count > 0;
         public bool CanRedo => _future.Count > 0;
         public IReadOnlyList<Trait> Traits { get; }
@@ -181,6 +182,7 @@ namespace CharacterStudio
             _before = null;
             if (step == null || step.Matches(this)) return;
             if (_past.Count == HistoryLimit) _past.RemoveAt(0);
+            Revision++;
             _past.Add(step);
             _future.Clear();
         }
@@ -191,6 +193,7 @@ namespace CharacterStudio
             if (source.Count == 0) return false;
             destination.Add(new Snapshot(this));
             int last = source.Count - 1;
+            Revision++;
             source[last].Restore(this);
             source.RemoveAt(last);
             return true;
@@ -243,6 +246,7 @@ namespace CharacterStudio
         private void ForgetHistory()
         {
             _before = null;
+            Revision++;
             _past.Clear();
             _future.Clear();
         }

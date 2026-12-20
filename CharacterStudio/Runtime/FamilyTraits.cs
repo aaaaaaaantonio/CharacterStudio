@@ -14,7 +14,17 @@ namespace CharacterStudio
         }
 
         public static void Generate(FaceProfile target, FaceProfile first, FaceProfile? second,
-            float likeness, uint seed, int pinned)
+            float likeness, uint seed, int pinned) =>
+            // В исходном API бит 9 обозначает фигуру, в редакторе этот номер занят кожей.
+            Mix(target,first,second,likeness,seed,zone => zone == 14 ?
+                (pinned & (1 << 9)) != 0 : zone <= 8 && (pinned & (1 << zone)) != 0);
+
+        public static void GeneratePinned(FaceProfile target, FaceProfile first, FaceProfile? second,
+            float likeness, uint seed, FaceVariation pins) =>
+            Mix(target,first,second,likeness,seed,pins.Locked);
+
+        private static void Mix(FaceProfile target, FaceProfile first, FaceProfile? second,
+            float likeness, uint seed, Func<int,bool> locked)
         {
             if (!float.IsFinite(likeness)) throw new ArgumentOutOfRangeException(nameof(likeness));
             if (first.All.Count != target.All.Count || (second != null && second.All.Count != first.All.Count))
@@ -37,14 +47,18 @@ namespace CharacterStudio
                 int group = Group(t);
                 if (group < 0) continue;
                 float offset = (Next() - .5f) * (second == null ? .08f + .38f * (1 - likeness) : .085f);
-                if ((pinned & (1 << group)) != 0) continue;
+                if (locked(group == 9 ? 14 : group)) continue;
                 float a = first.Read(t.Id), b = second?.Read(t.Id) ?? a;
                 t.Draft.Value = b + (a - b) * weight[group] + offset * (t.Draft.Max - t.Draft.Min);
             }
-            if ((pinned & 256) == 0)
+            if (!locked(8))
             {
                 foreach (var channel in new[] { ToneChannel.Skin, ToneChannel.Hair, ToneChannel.Eyes })
-                    target.CopyTone(second == null || Next() < likeness ? first : second, channel);
+                {
+                    var source = second == null || Next() < likeness ? first : second;
+                    int zone = channel == ToneChannel.Skin ? 9 : channel == ToneChannel.Hair ? 12 : 3;
+                    if (!locked(zone)) target.CopyTone(source,channel);
+                }
             }
             target.EndEdit();
         }

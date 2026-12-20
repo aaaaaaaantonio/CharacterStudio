@@ -28,4 +28,17 @@ $a.Control('frontLength').Value=.72
 $a.Control('backLength').Value=.99
 if (![CharacterStudio.Outfit]::Transfer($a,$b,'hairStyle') -or $b.Read('frontLength') -ne [single]0.72 -or
     $b.Read('backLength') -ne [single]0.99 -or !$b.Undo() -or $b.Read('backLength') -ne .5) {throw 'copy cut and undo'}
+$male=[CharacterStudio.FaceProfile]::new($dna)
+[CharacterStudio.StudioSettings]::Attach($male)
+[CharacterStudio.Outfit]::Attach($male,$true)
+$slots=[ordered]@{hairStyle=8;beard=5;top=3;bottom=3;shoes=2}
+[void][CharacterStudio.Outfit]::Pick($male,'wrist',1)
+foreach ($slot in $slots.Keys) {
+    if (![CharacterStudio.Outfit]::Pick($male,$slot,$slots[$slot]) -or [CharacterStudio.Outfit]::Pick($male,$slot,($slots[$slot]+1))) {throw "limit $slot"}
+}
+if ([CharacterStudio.Outfit]::Key($male,$false) -ne (8+5*16+3*256+3*4096+2*65536) -or
+    [CharacterStudio.Outfit]::Index($male,'wrist') -ne 0 -or [CharacterStudio.Outfit]::Pick($male,'wrist',1)) {throw 'extended slots'}
+$bad=[CharacterStudio.StudioLook]::Capture($male,'basis','bad')
+($bad.shape|Where-Object id -eq 'wrist').value=.125
+if ($bad.Apply($male,'basis')) {throw 'jacket incompatible with bracelet'}
 'STUDIO_OUTFIT_OK lengths wardrobe transfer exclusion history file'

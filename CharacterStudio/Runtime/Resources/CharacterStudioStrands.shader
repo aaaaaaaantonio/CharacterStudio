@@ -9,6 +9,7 @@ Shader "Hidden/CharacterStudio/Strands"
         _SpecularMultiplier("Shine", Float) = .31
         _Smoothness("Smoothness", Float) = .255
         [HideInInspector] _Shaped("Shaped strips", Float) = 0
+        [HideInInspector] _HideScalp("Hide scalp hair for inspection", Float) = 0
         [HideInInspector] _HairPivot("Head", Vector) = (0,0,0,0)
         [HideInInspector] _HairTravel("Translation", Vector) = (0,0,0,0)
         [HideInInspector] _HairTurn("Angular displacement", Vector) = (0,0,0,0)
@@ -41,7 +42,7 @@ Shader "Hidden/CharacterStudio/Strands"
                 float4 _HairPivot, _HairTravel, _HairTurn;
                 float4 _HairWind, _HairLengths;
                 float4x4 _HairBasis, _HairFrame;
-                float _Shaped, _ContactScale;
+                float _Shaped, _ContactScale, _HideScalp;
                 float4 _BaseColor, _RootColor, _Tip_Color;
                 float _SpecularMultiplier, _Smoothness, _Fringe, _Layout, _Facial;
             CBUFFER_END
@@ -78,6 +79,13 @@ Shader "Hidden/CharacterStudio/Strands"
 
             Output Vert(Input v)
             {
+                // Одинаковое отсечение в основном проходе и в проходе теней.
+                if (_HideScalp > .5)
+                {
+                    Output hidden = (Output)0;
+                    hidden.position = float4(2,2,2,1);
+                    return hidden;
+                }
                 Output o;
                 o.world = TransformObjectToWorld(v.vertex.xyz);
                 o.normal = TransformObjectToWorldNormal(v.normal);

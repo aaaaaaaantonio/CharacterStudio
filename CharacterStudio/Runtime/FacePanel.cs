@@ -136,7 +136,7 @@ namespace CharacterStudio
             viewer.Close(apply);
         }
 
-        private static readonly string[] Tools = { "Править форму", "Мои образы", "Варианты", "Свет и мимика",
+        private static readonly string[] Tools = { "Править форму", "Мои образы", "Пресеты", "Свет и мимика",
             "Детали", "Телосложение", "Стиль", "Движение", "Сходство" };
         private static readonly KeyCode[] Hotkeys = { KeyCode.F, KeyCode.L, KeyCode.V, KeyCode.P, KeyCode.J,
             KeyCode.B, KeyCode.G, KeyCode.K, KeyCode.N };

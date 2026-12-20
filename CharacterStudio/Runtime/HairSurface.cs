@@ -18,12 +18,23 @@ namespace CharacterStudio
         private Material? _lashes;
         private HairContacts? _contacts;
         private Vector4 _lengths;
+        private bool _hidden;
 
         public void SetLength(FaceProfile profile, bool original)
         {
             if (!profile.Has("hairLength")) return;
             float Read(string id) => profile.Read(id, original) * 2 - 1;
             _lengths = new Vector4(Read("hairLength"), Read("frontLength"), Read("sideLength"), Read("backLength"));
+        }
+
+        public void HideScalp(bool hideScalp)
+        {
+            if (_scalp.Count == 0) return;
+            if (_hidden != hideScalp)
+            {
+                _hidden = hideScalp;
+                foreach (var m in _scalp) m.SetFloat("_HideScalp",hideScalp ? 1 : 0);
+            }
         }
 
         public void Animate(Transform head, float dt, bool enabled, Vector3 wind)

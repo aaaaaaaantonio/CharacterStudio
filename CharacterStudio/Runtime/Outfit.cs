@@ -10,31 +10,32 @@ namespace CharacterStudio
         public static void Attach(FaceProfile profile, bool beard)
         {
             void Slot(string id, string label, int limit) => profile.Define(Group, id, label, 0, limit / 8f, 8);
-            Slot("hairStyle", "Причёска", 4);
-            if (beard) Slot("beard", "Борода", 3);
-            Slot("top", "Верх", 2);
-            Slot("bottom", "Низ", 2);
-            Slot("shoes", "Обувь", 1);
+            Slot("hairStyle", "Причёска", 8);
+            if (beard) Slot("beard", "Борода", 5);
+            Slot("top", "Верх", 3);
+            Slot("bottom", "Низ", 3);
+            Slot("shoes", "Обувь", 2);
             Slot("wrist", "Браслет", 2);
-            profile.CombinationAllowed = values => values["top"] != .25f || values["wrist"] == 0;
+            profile.CombinationAllowed = values => values["top"] < .25f || values["wrist"] == 0;
         }
 
         public static int Index(FaceProfile face, string slot, bool original = false) =>
             (int)Math.Round(face.Read(slot, original) * 8);
 
+        // Ключ кэша живёт только в сеансе. В профиле v3 остаются исходные номера с шагом 1/8.
         public static int Key(FaceProfile face, bool original) =>
-            Index(face, "hairStyle", original) | Index(face, "beard", original) << 3 |
-            Index(face, "top", original) << 6 | Index(face, "bottom", original) << 9 |
-            Index(face, "shoes", original) << 12;
+            Index(face, "hairStyle", original) | Index(face, "beard", original) << 4 |
+            Index(face, "top", original) << 8 | Index(face, "bottom", original) << 12 |
+            Index(face, "shoes", original) << 16;
 
         private static bool Valid(FaceProfile face, string id, int index) =>
             face.Has(id) && face.Control(id).Steps == 8 && index >= 0 && index <= 8 * face.Control(id).Max &&
-            !(id == "wrist" && index != 0 && Index(face, "top") == 2);
+            !(id == "wrist" && index != 0 && Index(face, "top") >= 2);
 
         private static void Wear(FaceProfile face, string slot, int n)
         {
             face.Control(slot).Value = n / 8f;
-            if (slot == "top" && n == 2) face.Control("wrist").Value = 0;
+            if (slot == "top" && n >= 2) face.Control("wrist").Value = 0;
         }
 
         public static bool Pick(FaceProfile face, string id, int index)

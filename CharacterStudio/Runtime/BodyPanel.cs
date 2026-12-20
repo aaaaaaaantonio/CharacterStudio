@@ -16,7 +16,7 @@ namespace CharacterStudio
             set => StyleTab = value ? 2 : 0;
         }
         internal bool FabricColor { get; set; }
-        internal bool FullFigure => MovementOpen && WalkPreview || BodyOpen || ClothesOpen && !StyleCloseup ||
+        internal bool FullFigure => GalleryFigure || MovementOpen && WalkPreview || BodyOpen || ClothesOpen && !StyleCloseup ||
             Page == StudioPage.Face && Group == PortraitFraming.Colors && FabricColor;
         private GameObject? _seat;
         private Material? _seatMaterial;
@@ -82,12 +82,12 @@ namespace CharacterStudio
         private void BodyPreview(float dt)
         {
             bool full = Editing && FullFigure;
-            bool seated = full && Pose == StudioPose.Seat;
+            bool seated = full && ViewPose == StudioPose.Seat;
             if (_seat != null) _seat.SetActive(seated);
             if (!full) return;
             if (!Comparing && !WalkPaused)
                 _bodyTime += dt;
-            Avatar.Body.Apply(Variant ?? Face, Comparing && Variant == null, Pose, _bodyTime);
+            Avatar.Body.Apply(Variant ?? Face, Comparing && Variant == null, ViewPose, _bodyTime);
             if (!seated) return;
             if (_seat == null)
             {
@@ -118,10 +118,10 @@ namespace CharacterStudio
         private void FrameBody(ref Vector3 target, ref float size)
         {
             float height = Mathf.Max(1.35f, Avatar.Head.position.y - Stage.y + .21f);
-            if (Pose == StudioPose.Reach) height += .34f;
+            if (ViewPose == StudioPose.Reach) height += .34f;
             size = (height + .09f) / 1.4f / Zoom;
             target = Stage + Vector3.up * (height * .5f + .006f);
-            if (Pose == StudioPose.Seat) target += Avatar.Root.forward * .13f;
+            if (ViewPose == StudioPose.Seat) target += Avatar.Root.forward * .13f;
         }
     }
 
@@ -233,14 +233,19 @@ namespace CharacterStudio
             void Row(string id, string label, int count, float top)
             {
                 Text(new Rect(x, y+top, 338, 23), label, _small, Pine);
-                float width = 344f / Mathf.Min(3, count);
+                int columns = count > 6 || count == 4 ? 4 : 3;
+                float width = 344f / columns;
+                int selected = Outfit.Index(face,id);
+                if (v.OriginalItem(id,selected)) selected = 0;
+                int cell = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    string? name = id == "wrist" ? Bands[i] : i == 0 ? "Исходный" : v.Item(id, i)?.label;
-                    if (name == null) continue;
-                    bool on = Outfit.Index(face, id) == i;
-                    if (Button(new Rect(x+i%3*width, y+top+29+i/3*42, width-6,36), name, on ? Gold : Stone, Ink))
-                        Outfit.Pick(face, id, i);
+                    string? name = id == "wrist" ? Bands[i] : i == 0 ? "База" : v.Item(id, i)?.label;
+                    if (name == null || i != 0 && v.OriginalItem(id,i)) continue;
+                    bool on = selected == i;
+                    var rect = new Rect(x+cell%columns*width,y+top+29+cell/columns*42,width-6,36);
+                    if (Button(rect,name,on ? Gold : Stone,Ink) && !on) Outfit.Pick(face,id,i);
+                    cell++;
                 }
             }
             if (v.StyleTab == 2)
@@ -248,9 +253,9 @@ namespace CharacterStudio
                 if (v.HairToolsOpen) HairTools(v, x, y);
                 else
                 {
-                    Row("hairStyle", "ПРИЧЁСКА", 5, 151);
-                    if (face.Has("beard")) Row("beard", "БОРОДА", 4, 277);
-                    else Text(new Rect(x,y+301,338,34), "Борода доступна на четвёртой основе", _hint, Muted);
+                    Row("hairStyle", "ПРИЧЁСКА", 9, 151);
+                    if (face.Has("beard")) Row("beard", "БОРОДА", 6, 309);
+                    else Text(new Rect(x,y+324,338,34), "Борода доступна на четвёртой основе", _hint, Muted);
                 }
                 bool interactive = GUI.enabled;
                 GUI.enabled = interactive && !v.Comparing && !v.Fitting;
@@ -282,11 +287,11 @@ namespace CharacterStudio
                         if (Button(new Rect(x+i*86,y+190,80,34), PieceNames[i], _part == i ? Pine : Stone,
                             _part == i ? Paper : Ink)) _part = i;
                     string id = PieceIds[_part];
-                    if (id == "wrist" && Outfit.Index(face,"top") == 2)
+                    if (id == "wrist" && Outfit.Index(face,"top") >= 2)
                         Text(new Rect(x,y+248,338,46), "Длинные рукава закрывают запястье", _hint, Muted);
                     else
                     {
-                        Row(id, "ПОДХОДИТ К ЭТОМУ ОБЛИКУ", _part == 2 ? 2 : 3, 244);
+                        Row(id, "ПОДХОДИТ К ЭТОМУ ОБЛИКУ", _part < 2 ? 4 : 3, 244);
                         if (Button(new Rect(x,y+343,164,37), "Копировать", Stone, Ink))
                         {
                             _clipboard = v.Avatar.Profile(v.options[v.Index]);

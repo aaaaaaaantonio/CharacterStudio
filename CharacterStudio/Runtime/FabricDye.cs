@@ -24,15 +24,18 @@ namespace CharacterStudio
             var mesh = renderer.sharedMesh;
             var materials = renderer.sharedMaterials.ToList();
             var zones = new ToneChannel[mesh.vertexCount];
+            bool jacket = false, joggers = false;
             foreach (var slot in model.umaRecipe.GetAllSlots())
             {
                 if (slot == null || slot.asset == null || slot.asset.meshData == null) continue;
                 string id = slot.slotName.ToLowerInvariant();
                 if (id.StartsWith("male_")) id = id.Substring(5);
+                jacket |= id.StartsWith("jacket");
+                joggers |= id.StartsWith("sweatpants");
                 ToneChannel channel;
-                if (id.StartsWith("shoe")) channel = ToneChannel.Shoes;
-                else if (id.StartsWith("tights") || id.StartsWith("shorts") || id.Contains("pants")) channel = ToneChannel.Bottom;
-                else if (id.StartsWith("tshirt") || id.StartsWith("hoodie") || id.StartsWith("sportswear")) channel = ToneChannel.Top;
+                if (id.StartsWith("shoe") || id.Contains("boots")) channel = ToneChannel.Shoes;
+                else if (id.StartsWith("skirt") || id.StartsWith("tights") || id.StartsWith("shorts") || id.Contains("pants")) channel = ToneChannel.Bottom;
+                else if (id.StartsWith("jacket") || id.StartsWith("tshirt") || id.StartsWith("hoodie") || id.StartsWith("sportswear")) channel = ToneChannel.Top;
                 else continue;
                 int end = Mathf.Min(zones.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
                 for (int i = Mathf.Max(slot.vertexOffset, 0); i < end; i++) zones[i] = channel;
@@ -59,10 +62,12 @@ namespace CharacterStudio
                     float side = Mathf.Abs(model.transform.InverseTransformPoint(world).x);
                     float sleeve = .0024f * Mathf.InverseLerp(.089f, .137f, side) *
                         Mathf.Clamp01(1 - Mathf.Abs(y - shoulder) / .14f);
-                    vertices[i] += normals[i] * (hem + sleeve);
+                    float lining = jacket ? .004f * Mathf.InverseLerp(.038f,.092f,side) : 0;
+                    vertices[i] += normals[i] * (hem + sleeve + lining);
                 }
                 if (zones[i] == ToneChannel.Bottom && y < floor + .27f)
-                    vertices[i] -= normals[i] * (.019f * Mathf.Clamp01((floor + .27f - y) / .105f));
+                    // У узких манжет нет запаса для подворота внутрь обуви.
+                    vertices[i] += normals[i] * ((joggers ? .002f : -.019f) * Mathf.Clamp01((floor + .27f - y) / .105f));
             }
             mesh.vertices = vertices;
             // Работаем на копии, созданной для индивидуальной окраски глаз.

@@ -115,6 +115,8 @@ namespace CharacterStudio
 
         protected virtual void OnDestroy()
         {
+            ClearCards();
+            ReleaseMannequin();
             _shelf?.Release();
             if (_sample != null) Destroy(_sample);
             if (_seatMaterial != null) Destroy(_seatMaterial);
