@@ -122,9 +122,16 @@ namespace CharacterStudio
             return true;
         }
 
+        private float _strengthBeforeDrag;
+        internal void CancelAdjustment()
+        {
+            if (Face.CancelEdit() && OptionsOpen) PresetStrength = _strengthBeforeDrag;
+        }
+
         internal void AdjustPreset(float value, bool release)
         {
             if (SelectedPreset < 0 || !StudioPresets.Adjustable(Section) || !float.IsFinite(value)) return;
+            if (!Face.HasActiveEdit) _strengthBeforeDrag = PresetStrength;
             Face.BeginEdit();
             PresetStrength = Mathf.Clamp01(value);
             StudioPresets.Write(Face,Variation,Section,_chosen,PresetStrength);

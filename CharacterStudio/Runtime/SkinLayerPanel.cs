@@ -9,6 +9,7 @@ namespace CharacterStudio
         private static readonly string[] PatternNames = { "Пусто", "Ромб", "Пятно", "Шрам" };
         private int _layerId, _layerPage;
         private SkinLayer? _dragLayer;
+        private Vector2 _layerTravel;
 
         private static bool MarksOpen(CharacterEditor editor) =>
             editor.DetailsOpen && editor.DetailGroup == StudioSettings.Marks;
@@ -160,6 +161,7 @@ namespace CharacterStudio
                 if (layer.Pattern == SkinPattern.Empty || !layer.Visible) { e.Use(); return true; }
                 face.BeginEdit();
                 _dragLayer = layer;
+                _layerTravel = Vector2.zero;
                 _press = e.mousePosition;
                 GUIUtility.hotControl = id;
                 e.Use();
@@ -170,9 +172,10 @@ namespace CharacterStudio
                 var start = _dragLayer.Value;
                 var k = SkinLayers.For(start.Id);
                 float mm = 2000 * viewer.portraitCamera.orthographicSize * Scale / Screen.height;
-                Vector2 shift = (e.mousePosition - _press) * (e.shift ? .2f*mm : mm);
-                face.Control(k.X).Value = start.X + (start.Left ? shift.x : -shift.x)/34;
-                face.Control(k.Y).Value = start.Y - shift.y/31;
+                _layerTravel += (e.mousePosition - _press) * (e.shift ? .2f*mm : mm);
+                _press = e.mousePosition;
+                face.Control(k.X).Value = start.X + (start.Left ? _layerTravel.x : -_layerTravel.x)/34;
+                face.Control(k.Y).Value = start.Y - _layerTravel.y/31;
                 e.Use();
             }
             else if (e.type == EventType.MouseUp)

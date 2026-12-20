@@ -13,7 +13,8 @@ namespace CharacterStudio
         public sealed class Field
         {
             public string id = "";
-            public float value;
+            // Пропущенное значение должно быть отвергнуто до применения, даже когда 0 допустим.
+            public float value = float.NaN;
         }
 
         [Serializable]

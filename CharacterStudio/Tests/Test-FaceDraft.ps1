@@ -72,4 +72,13 @@ $dna.Add('cheekWidth',0.47)
 $dna.Add('cheekPosition',0.61)
 $cheeks=[CharacterStudio.FaceProfile]::new($dna)
 if ('cheekHeight' -notin $cheeks.Traits.Id -or 'cheekPosition' -in $cheeks.Traits.Id) { throw 'duplicate cheek axis' }
+$face.SetTone('Hair',3)
+$face.SetTone('Skin',4)
+if (!$face.Undo() -or !$face.CanRedo -or !$face.CanUndo) { throw 'history setup' }
+$face.BeginEdit()
+$eye.Value=.54
+$face.SetRgb('Hair',0x0311AA)
+if (!$face.CancelEdit() -or $face.CancelEdit() -or $eye.Value -ne [single]0.68 -or
+    $face.Tone('Hair') -ne 3 -or !$face.Redo() -or $face.Tone('Skin') -ne 4 -or
+    !$face.Undo() -or !$face.Undo() -or $face.CanUndo -or $face.Tone('Hair') -ne 2) {throw 'abort edit history'}
 'FACE_DRAFT_OK'

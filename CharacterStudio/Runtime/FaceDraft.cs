@@ -184,7 +184,17 @@ namespace CharacterStudio
             }
         }
 
+        internal bool HasActiveEdit => _before != null;
         public void BeginEdit() => _before ??= new Snapshot(this);
+
+        // Прерванный жест не вытесняет команды Undo и не обрывает ветку Redo.
+        public bool CancelEdit()
+        {
+            if (_before == null) return false;
+            _before.Restore(this);
+            _before = null;
+            return true;
+        }
 
         public void EndEdit()
         {

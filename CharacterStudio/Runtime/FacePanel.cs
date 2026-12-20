@@ -67,7 +67,8 @@ namespace CharacterStudio
             var e = Event.current;
             if (e.type == EventType.KeyDown || e.type == EventType.KeyUp)
             {
-                if (!ColorKey(viewer, e) && !LibraryKey(viewer, e) && !ToolsKey(viewer, e) && viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift))
+                if (!AdjustmentKey(viewer, e) && !ColorKey(viewer, e) && !LibraryKey(viewer, e) &&
+                    !ToolsKey(viewer, e) && viewer.HandleKey(e.type, e.keyCode, e.control || e.command, e.shift))
                 {
                     StopInput(viewer);
                     GUIUtility.hotControl = 0;

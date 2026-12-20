@@ -181,6 +181,13 @@ if ($eyeDoc.version -ne 4 -or $eyes.Count -ne 1 -or $eyes[0].version -ne 1 -or $
     $eyeDoc.shape.Length -ne 103 -or $eyeDoc.shape.id -contains 'leftPupil') {throw 'bad v4 layout'}
 if (!$early.Apply($target,'human',3) -or $target.Read('leftPupil') -ne .5 -or $target.Read('rightLash') -ne .5 -or
     !$target.Undo() -or $target.Read('leftPupil') -ne [single]0.76 -or $target.Read('rightLash') -ne .25) {throw 'neutral missing v4 group'}
+$partial=[CharacterStudio.StudioLook]::Capture($target,'human','Missing value')
+$eyeFields=($partial.extensions | Where-Object id -CEQ 'eyes').fields
+$at=[Array]::IndexOf($eyeFields.id,'leftPupil')
+$eyeFields[$at]=[CharacterStudio.StudioLook+Field]::new()
+$eyeFields[$at].id='leftPupil'
+if ($partial.Apply($target,'human') -or !$target.CanRedo -or $target.CanUndo -or
+    $target.Read('leftPupil') -ne [single]0.76) {throw 'absent value became zero'}
 foreach ($fault in 'unknown','version','duplicate','null','empty','missing','repeated','base','range','nan','v3') {
     $bad=[CharacterStudio.StudioLook]::Capture($target,'human','Broken')
     $bad.shape[0].value=.52

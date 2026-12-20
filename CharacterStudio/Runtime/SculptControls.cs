@@ -53,7 +53,8 @@ namespace CharacterStudio
 
         public void LostFocus(CharacterEditor viewer)
         {
-            if (_sculpt == null && _dragLayer == null) return;
+            if (_sculpt == null && _dragLayer == null && !viewer.Face.HasActiveEdit) return;
+            if (_sculpt == null && _dragLayer == null) viewer.CancelAdjustment();
             EndLayerGesture(viewer.Face,true);
             _sculpt?.Finish(true);
             _sculpt = null;
@@ -84,6 +85,20 @@ namespace CharacterStudio
             if (vertical) LineAt(-1,-16,2,32);
             Fill(new Rect(point.x-6,point.y-6,12,12), Ink, 6);
             Fill(new Rect(point.x-4,point.y-4,8,8), Gold, 4);
+        }
+
+        private bool AdjustmentKey(CharacterEditor viewer, Event e)
+        {
+            if (!viewer.Face.HasActiveEdit || _sculpt != null || _dragLayer != null) return false;
+            // Единственный владелец ввода до отпускания мыши — активная правка.
+            if (e.keyCode == KeyCode.Escape)
+            {
+                _escapeHeld = e.type == EventType.KeyDown;
+                _field = -1;
+                viewer.CancelAdjustment();
+                GUIUtility.hotControl = 0;
+            }
+            return true;
         }
 
         private bool ToolsKey(CharacterEditor viewer, Event e)
