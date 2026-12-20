@@ -133,6 +133,8 @@ namespace CharacterStudio
                 return tone;
             }
 
+            var root = !original && profile.Rgb(ToneChannel.Roots) >= 0 ? ToneChannel.Roots : ToneChannel.Hair;
+            _material.SetColor("_Hairline", Pigment(root, 1));
             _material.SetColor("_Lips", Pigment(ToneChannel.Lips, Value("lipPigment")));
             _material.SetColor("_Blush", Pigment(ToneChannel.Blush, Value("blush")));
             _material.SetColor("_Shadow", Pigment(ToneChannel.Shadow, Value("eyeShadow")));

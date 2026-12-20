@@ -6,10 +6,12 @@ namespace CharacterStudio
     // Атлас может повторять один фрагмент на сотнях прядей. Их различает связность сетки.
     public readonly struct StrandLayout
     {
+        public readonly int Island;
         public readonly float Across, Along, Width, Seed;
 
         private StrandLayout(float across, float along, float width, int id)
         {
+            Island = id;
             Across = across;
             Along = along;
             Width = width;

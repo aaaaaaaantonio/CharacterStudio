@@ -23,6 +23,43 @@ namespace CharacterStudio
         private float _bodyTime;
         public bool WalkPaused { get; set; }
 
+        public bool HairPhysics { get; set; } = true;
+        public bool TurningHead => _turnTime >= 0;
+        private float _turnTime = -1;
+        private FaceMotion _turnStart;
+        private bool _resetHair;
+
+        public void PreviewHairTurn()
+        {
+            if (!Editing || !ClothesOpen || !StyleCloseup || Fitting || Comparing) return;
+            _turnStart = CurrentMotion;
+            _turnTime = 0;
+        }
+
+        private FaceMotion TurnForHair(FaceMotion pose, float dt)
+        {
+            if (!TurningHead) return pose;
+            if (!Editing || !ClothesOpen || !StyleCloseup || Comparing || Fitting || _turnTime >= 1.65f)
+            {
+                _turnTime = -1;
+                return pose;
+            }
+            float t = _turnTime;
+            _turnTime += dt;
+            // Быстрый поворот, пауза, смена направления и спокойное возвращение.
+            float ease = Mathf.SmoothStep(0, 1, t/.24f);
+            float cross = Mathf.SmoothStep(0, 1, (t-.45f)/.32f);
+            float back = Mathf.SmoothStep(0, 1, (t-1.08f)/.40f);
+            float yaw = ease - 2*cross + back;
+            // Повтор начинается с текущего положения. В конце подхватываем живую позу.
+            float from = 1-ease;
+            return new FaceMotion(pose.Blink, _turnStart.Yaw*from + 14*yaw + pose.Yaw*back,
+                pose.Pitch, pose.Brow, pose.Warmth,
+                _turnStart.Turn*from + 10*yaw + pose.Turn*back,
+                _turnStart.Tilt*from + 4*yaw + pose.Tilt*back,
+                _turnStart.Nod*from + 2.5f*Mathf.Abs(yaw) + pose.Nod*back);
+        }
+
         private void BodyPreview(float dt)
         {
             bool full = Editing && FullFigure;
@@ -150,6 +187,13 @@ namespace CharacterStudio
                 Row("hairStyle", "ПРИЧЁСКА", 5, 151);
                 if (face.Has("beard")) Row("beard", "БОРОДА", 4, 277);
                 else Text(new Rect(x,y+301,338,34), "Борода доступна на четвёртой основе", _hint, Muted);
+                bool interactive = GUI.enabled;
+                GUI.enabled = interactive && !v.Comparing && !v.Fitting;
+                if (Button(new Rect(x,y+395,163,38), v.TurningHead ? "Повторить" : "Поворот головы", Stone, Ink))
+                    v.PreviewHairTurn();
+                if (Button(new Rect(x+173,y+395,165,38), v.HairPhysics ? "Физика вкл" : "Физика выкл",
+                    v.HairPhysics ? Gold : Stone, Ink)) v.HairPhysics = !v.HairPhysics;
+                GUI.enabled = interactive;
             }
             else
             {

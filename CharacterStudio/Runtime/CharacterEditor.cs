@@ -329,6 +329,9 @@ namespace CharacterStudio
             PlaceParticipant(FirstActor, stage - Vector3.right * .355f, Quaternion.Euler(0, 115, 0));
             PlaceParticipant(SecondActor, stage + Vector3.right * .355f, Quaternion.Euler(0, -115, 0));
             player.Animate(FirstActor, SecondActor, dt, ConversationSampleTime);
+            float step = player.Paused || player.Frame.Finished ? 0 : dt;
+            FirstActor.Palette.AnimateHair(FirstActor.Head, step, HairPhysics);
+            SecondActor.Palette.AnimateHair(SecondActor.Head, step, HairPhysics);
             var center = (FirstActor.Rig.EyeCenter + SecondActor.Rig.EyeCenter) * .5f;
             _light.transform.position = center + new Vector3(0, .3f, -1.02f);
             float distance = Mathf.Max(.885f, 1.43f / portraitCamera.aspect);
@@ -406,6 +409,12 @@ namespace CharacterStudio
             EndPair();
             _panel?.StopInput(this);
             Face.EndEdit();
+            // Несколько портретов могут пользоваться одной сеткой и пружинами.
+            if (Index != index)
+            {
+                _turnTime = -1;
+                _resetHair = true;
+            }
             if (Avatar != _people[index]) Avatar.Show(false);
             if (Comparing && index != Index)
                 _people[Index] = Model(Index, Outfit.Key(Face, false)) ?? _bases[Index];
@@ -489,11 +498,18 @@ namespace CharacterStudio
                     target = Avatar.Root.InverseTransformDirection(interlocutor.position - Avatar.Rig.EyeCenter);
                 float elapsed = !Editing && IdlePaused ? 0 : dt * Avatar.Tempo;
                 CurrentMotion = _dialogue.Look(idle, target.x, target.y, target.z, elapsed);
+                CurrentMotion = TurnForHair(CurrentMotion, dt);
                 CurrentEmotion = _dialogue.Express(Mood, Intensity * Avatar.Expressiveness, elapsed);
                 CurrentMouth = ReadSpeech();
             }
+            if (Comparing) _turnTime = -1;
             if (Editing && CheckOpen) CheckPose(dt);
             else Avatar.Rig.Apply(CurrentMotion, Expression * Avatar.Expressiveness, CurrentEmotion, CurrentMouth);
+            bool simulate = HairPhysics && !_resetHair && !Comparing && !(Editing && CheckOpen && !PreviewPlaying);
+            float hairStep = (!Editing && IdlePaused || Editing && FullFigure && WalkPaused) ? 0 : dt;
+            Avatar.Palette.AnimateHair(Avatar.Head, hairStep, simulate);
+            _resetHair = false;
+            if (PairActive) Partner.Palette.AnimateHair(Partner.Head, hairStep, simulate);
             if (Editing)
             {
                 var pose = Avatar.Root.rotation;

@@ -10,6 +10,7 @@ Test-Near $values[4].Along 1
 Test-Near $values[1].Across 0
 Test-Near $values[4].Across 1
 Test-Near $values[1].Seed $values[4].Seed
+if ($values[1].Island -ne 1 -or $values[4].Island -ne 1 -or $values[5].Island -ne 5) {throw 'anchored components'}
 if ($values[1].Seed -eq $values[5].Seed) {throw 'Shared atlas should not repeat strands'}
 [Array]::Reverse($indices)
 $reverse=[CharacterStudio.StrandLayout]::Build($uv,$indices)

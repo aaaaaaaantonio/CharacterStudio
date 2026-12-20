@@ -8,6 +8,10 @@ Shader "Hidden/CharacterStudio/Strands"
         _Tip_Color("Tips", Color) = (.32,.24,.17,1)
         _SpecularMultiplier("Shine", Float) = .31
         _Smoothness("Smoothness", Float) = .255
+        [HideInInspector] _Shaped("Shaped strips", Float) = 0
+        [HideInInspector] _HairPivot("Head", Vector) = (0,0,0,0)
+        [HideInInspector] _HairTravel("Translation", Vector) = (0,0,0,0)
+        [HideInInspector] _HairTurn("Angular displacement", Vector) = (0,0,0,0)
         [HideInInspector] _Layout("Strand coordinates", Float) = 0
         [HideInInspector] _Facial("Facial hair", Float) = 0
         [HideInInspector] _Fringe("Soft edges", Float) = 0
@@ -28,11 +32,13 @@ Shader "Hidden/CharacterStudio/Strands"
             SAMPLER(sampler_BaseMap);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
+                float4 _HairPivot, _HairTravel, _HairTurn;
+                float _Shaped;
                 float4 _BaseColor, _RootColor, _Tip_Color;
                 float _SpecularMultiplier, _Smoothness, _Fringe, _Layout, _Facial;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; };
+            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; float2 groom : TEXCOORD5; };
             struct Output
             {
                 float4 position : SV_POSITION;
@@ -42,6 +48,7 @@ Shader "Hidden/CharacterStudio/Strands"
                 float fog : TEXCOORD3;
                 float3 strand : TEXCOORD4;
                 float4 card : TEXCOORD5;
+                float contact : TEXCOORD6;
             };
 
             Output Vert(Input v)
@@ -51,19 +58,31 @@ Shader "Hidden/CharacterStudio/Strands"
                 o.normal = TransformObjectToWorldNormal(v.normal);
                 // Выносим только полупрозрачную кромку. У основания нет отрыва от головы.
                 o.card = _Layout > .5 && v.card.w > 0 ? v.card : float4(v.uv.x,1-v.uv.y,.5,1);
+                float2 groom = _Shaped > .5 ? v.groom : 0;
+                o.contact = groom.y;
+                float3 lever = o.world - _HairPivot.xyz;
+                float3 radial = SafeNormalize(float3(lever.x, 0, lever.z));
+                float3 sway = (_HairTravel.xyz + cross(_HairTurn.xyz, lever)) * groom.x;
+                // Ограничиваем движение внутрь головы и шеи. Скольжение по касательной остаётся свободным.
+                float clearance = max(0, length(lever.xz) - lerp(.063, .113, smoothstep(-.075,.03,lever.y)));
+                sway -= min(0, dot(sway, radial) + clearance) * radial;
+                sway *= min(1, .035 / max(.0001, length(sway)));
+                o.world += sway;
                 float loose = o.card.y * (.5+.5*sin(o.card.x*3.1+o.card.z*102+o.card.y*4));
                 float3 lateral = TransformObjectToWorldDir(v.tangent.xyz);
-                o.world += _Fringe * (o.normal * (.00028 + .0015 * loose) +
-                    lateral * (.00128 * o.card.y * sin(o.card.z*57 + o.card.y*6)));
+                o.world += _Fringe * smoothstep(0,.14,o.card.y) * (o.normal * (.00032 + .0021 * loose) +
+                    lateral * (.00165 * o.card.y * sin(o.card.z*57 + o.card.y*6)));
                 o.position = TransformWorldToHClip(o.world);
-                o.strand = GetVertexNormalInputs(v.normal, v.tangent).bitangentWS;
+                float3 flow = GetVertexNormalInputs(v.normal, v.tangent).bitangentWS;
+                o.strand = SafeNormalize(flow - 7*sway);
+                o.normal = SafeNormalize(o.normal + flow * dot(o.normal, 7*sway));
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.fog = ComputeFogFactor(o.position.z);
                 return o;
             }
 
             // Единый силуэт прядей в цветном проходе и в карте теней.
-            float StrandAlpha(float4 card, float mapAlpha, out float broad, out float fine, out float wave)
+            float StrandAlpha(float4 card, float contact, float mapAlpha, out float broad, out float fine, out float wave)
             {
                 float seed = card.z;
                 float along = card.y;
@@ -80,7 +99,12 @@ Shader "Hidden/CharacterStudio/Strands"
                 float end = .963+.04*broad+.033*fine+.026*wave;
                 float tips = 1-smoothstep(end-.128,end+.078,along);
                 float edges = smoothstep(0,.085,min(across,1-across));
-                float density = (.36+.64*edges)*(.845+.155*fine)*lerp(.89,1,smoothstep(0,.16,along));
+                float density = (.36+.64*edges)*(.845+.155*fine)*lerp(1.11,1,smoothstep(0,.16,along));
+                float root = 1 - smoothstep(.015,.38,along);
+                float comb = sin((u*33 + seed*23)*6.283 + sin(u*127+along*6));
+                comb *= 1-smoothstep(.22,.74,fwidth(u*33));
+                float transition = .77 + .17*fine + .16*comb + .12*broad;
+                density *= lerp(1, saturate(transition), contact*(.51+.49*root));
                 return mapAlpha*density*tips;
             }
         ENDHLSL
@@ -152,7 +176,7 @@ Shader "Hidden/CharacterStudio/Strands"
                 float seed = i.card.z;
                 float along = i.card.y;
                 float broad, fine, wave;
-                float alpha = StrandAlpha(i.card, map.a, broad, fine, wave);
+                float alpha = StrandAlpha(i.card, i.contact, map.a, broad, fine, wave);
                 float coverage = saturate((alpha - .46)/max(fwidth(alpha),.31)+.5);
                 if (_Fringe > .5) clip(alpha-.035);
                 else clip(coverage-.025);
@@ -192,7 +216,7 @@ Shader "Hidden/CharacterStudio/Strands"
                 clip(.5 - _Facial - _Fringe);
                 float broad, fine, wave;
                 float alpha = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).a;
-                clip(StrandAlpha(i.card, alpha, broad, fine, wave) - .46);
+                clip(StrandAlpha(i.card, i.contact, alpha, broad, fine, wave) - .46);
                 return 0;
             }
             ENDHLSL

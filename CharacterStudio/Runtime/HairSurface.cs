@@ -13,7 +13,16 @@ namespace CharacterStudio
             (m.name.StartsWith("UMA3_Hair_SinglePass") && m.HasProperty("_BaseColor"));
 
         private readonly HashSet<(Renderer, int)> _brows = new();
+        private readonly List<Material> _scalp = new();
+        private readonly HairDynamics _motion = new();
         private Material? _lashes;
+
+        public void Animate(Transform head, float dt, bool enabled)
+        {
+            if (_scalp.Count == 0) return;
+            _motion.Advance(head, dt, enabled);
+            foreach (var m in _scalp) _motion.Apply(m);
+        }
 
         public bool IsBrow(Renderer renderer, int slot) => _brows.Contains((renderer, slot));
 
@@ -24,7 +33,7 @@ namespace CharacterStudio
 
         private enum Part : byte { Hair, Beard, Brow, Lash }
 
-        public void Bind(SkinnedMeshRenderer skin, UMA.CharacterSystem.DynamicCharacterAvatar avatar, bool ownedMesh)
+        public void Bind(SkinnedMeshRenderer skin, UMA.CharacterSystem.DynamicCharacterAvatar avatar, Transform head, bool ownedMesh)
         {
             var shader = Shader.Find("Hidden/CharacterStudio/Strands");
             if (shader == null || !shader.isSupported) return;
@@ -47,6 +56,8 @@ namespace CharacterStudio
             }
             var strips = new List<int>();
             bool layout = ownedMesh && !mesh.HasVertexAttribute(VertexAttribute.TexCoord4);
+            bool shape = layout && !mesh.HasVertexAttribute(VertexAttribute.TexCoord5) &&
+                mesh.HasVertexAttribute(VertexAttribute.Normal) && mesh.HasVertexAttribute(VertexAttribute.Tangent);
             bool changed = false;
             for (int i = 0; i < materials.Length; i++)
             {
@@ -90,6 +101,11 @@ namespace CharacterStudio
                 hair.SetFloat("_Fringe", edge ? 1 : 0);
                 hair.SetFloat("_Facial", kind == Part.Brow ? 2 : facial ? 1 : 0);
                 hair.SetFloat("_Layout", layout && !facial ? 1 : 0);
+                if (shape && !facial)
+                {
+                    _scalp.Add(hair);
+                    hair.SetFloat("_Shaped", 1);
+                }
                 hair.SetFloat("_Write", soft ? 0 : 1);
                 hair.SetFloat("_Coverage", soft ? 0 : 1);
                 hair.SetFloat("_Src", (float)(soft ? BlendMode.SrcAlpha : BlendMode.One));
@@ -116,6 +132,7 @@ namespace CharacterStudio
                     coords[i] = new Vector4(c.Across, c.Along, c.Seed, c.Width);
                 }
                 mesh.SetUVs(4, coords);
+                if (shape) HairGeometry.Shape(skin, avatar.transform, head, islands);
             }
             if (changed) skin.sharedMaterials = materials;
         }
@@ -168,6 +185,7 @@ namespace CharacterStudio
             foreach (var m in _owned) Object.Destroy(m);
             _owned.Clear();
             _brows.Clear();
+            _scalp.Clear();
         }
     }
 }

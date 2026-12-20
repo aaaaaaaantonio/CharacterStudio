@@ -5,6 +5,7 @@ Shader "Hidden/CharacterStudio/Pigment"
         _Lips("Lip pigment", Color) = (0.66,0.2,0.22,0)
         _Blush("Blush", Color) = (0.8,0.3,0.3,0)
         _Shadow("Shadow", Color) = (0.35,0.25,0.3,0)
+        _Hairline("Hairline", Color) = (.15,.09,.04,1)
         _Brows("Brows", Color) = (.26,.18,.15,0)
         _Marks("Freckles, mole, liner, scar", Vector) = (0,0,0,0)
         _Decal("Stamp, x, y, size", Vector) = (0,0,0,0)
@@ -31,7 +32,7 @@ Shader "Hidden/CharacterStudio/Pigment"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                float4 _Lips, _Blush, _Shadow, _Brows, _Marks, _Decal, _Age;
+                float4 _Hairline, _Lips, _Blush, _Shadow, _Brows, _Marks, _Decal, _Age;
             CBUFFER_END
 
             struct Input { float4 vertex : POSITION; float4 rest : TEXCOORD2; float3 normal : NORMAL; };
@@ -110,6 +111,19 @@ Shader "Hidden/CharacterStudio/Pigment"
                 return lerp(1, lip*tint + highlight, mask);
             }
 
+            // Переход к коже следует за краем конкретной причёски на лбу и висках.
+            float3 Hairline(float2 p, float contact)
+            {
+                float side = smoothstep(44,71,abs(p.x));
+                float area = smoothstep(102-41*side, 116-39*side,p.y);
+                float phase = p.x + (.35+.41*side)*sign(p.x)*(p.y-136) + .21*sin(.51*p.y+.15*p.x);
+                float band = phase * 7.3 + 2*sin(phase*1.52) + .46*cos(.6*p.y);
+                float fibre = pow(.5+.5*sin(band),3) * (1-smoothstep(1.7,4.2,fwidth(band)));
+                float fringe = smoothstep(.58,1.01,contact + .125*sin(phase*1.91) + .069*sin(phase*4.3));
+                float amount = area * fringe * (.078 + .23*fibre + .041*sin(phase*1.05));
+                return lerp(1, .08+.64*_Hairline.rgb, saturate(amount));
+            }
+
             half4 Frag(Output i) : SV_Target
             {
                 float2 p = i.rest.xy;
@@ -158,6 +172,7 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float relief = (1-smoothstep(14,22,q.x))*smoothstep(lipBottom+.2,lipBottom+2,p.y);
                 c *= LipSurface(i,p, lips*depth*relief);
                 c *= lerp(1, .17 + 1.24 * _Lips.rgb, lips * _Lips.a * saturate(1 - _Age.z * (abs(p.y)*.083 - .28)));
+                c *= Hairline(p, i.rest.w);
                 return half4(lerp(1,c,depth) * (1 - smoothstep(48,80,i.rest.z) * .55 * i.rest.w),1);
             }
             ENDHLSL
