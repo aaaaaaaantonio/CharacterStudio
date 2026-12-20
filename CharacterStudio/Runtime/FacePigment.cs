@@ -22,7 +22,41 @@ namespace CharacterStudio
 
         public FacePigment(StudioAvatar actor) => _actor = actor;
 
-        public void Create()
+        // Пропускаем посторонние участки общего атласа. Отрицательный W обозначает внутреннюю поверхность рта.
+        private static void AddMouth(UMA.CharacterSystem.DynamicCharacterAvatar avatar, Mesh mesh, Material[] materials,
+            List<Vector4> coordinates, List<int> indices)
+        {
+            foreach (var slot in avatar.umaRecipe.GetAllSlots())
+            {
+                if (slot?.asset?.meshData == null || slot.slotName != "UMA30_InnerMouth") continue;
+                int start = slot.vertexOffset;
+                int count = slot.asset.meshData.vertexCount;
+                if (start < 0 || count <= 0 || count > coordinates.Count - start) return;
+                int end = start + count;
+                bool Inside(int v) => v >= start && v < end;
+                for (int v = start; v < end; v++)
+                {
+                    var point = coordinates[v];
+                    point.w = -1;
+                    coordinates[v] = point;
+                }
+                for (int i = 0; i < materials.Length && i < mesh.subMeshCount; i++)
+                {
+                    if (materials[i] == null || materials[i].shader.name != "Shader Graphs/UMA3_Lit(Metal)") continue;
+                    var triangles = mesh.GetTriangles(i);
+                    for (int t = 0; t < triangles.Length; t += 3)
+                    {
+                        if (!Inside(triangles[t]) || !Inside(triangles[t+1]) || !Inside(triangles[t+2])) continue;
+                        indices.Add(triangles[t]);
+                        indices.Add(triangles[t+1]);
+                        indices.Add(triangles[t+2]);
+                    }
+                }
+                return;
+            }
+        }
+
+        public void Create(UMA.CharacterSystem.DynamicCharacterAvatar avatar)
         {
             var skin = _actor.Skin;
             var shader = Shader.Find("Hidden/CharacterStudio/Pigment");
@@ -54,12 +88,13 @@ namespace CharacterStudio
                 }
             }
             if (indices.Count == 0) return;
+            HairSurface.Shade(skin.sharedMesh, materials, coordinates, indices);
+            AddMouth(avatar, skin.sharedMesh, materials, coordinates, indices);
             _mesh = Object.Instantiate(skin.sharedMesh);
             _mesh.name = "Studio pigment skin";
             _mesh.subMeshCount = 0;
             _mesh.subMeshCount = 1;
             _mesh.SetTriangles(indices, 0, false);
-            HairSurface.Shade(skin.sharedMesh, materials, coordinates, indices);
             _mesh.SetUVs(2, coordinates);
             _material = new Material(shader);
             var go = new GameObject("Studio pigment") { layer = skin.gameObject.layer };
@@ -105,7 +140,7 @@ namespace CharacterStudio
             _material.SetVector("_Marks", marks);
             _material.SetVector("_Decal", new Vector4(decal, 18 + Value("decalX") * 34,
                 12 + Value("decalY") * 31, 2 + Value("decalSize") * 8));
-            _material.SetVector("_Age", new Vector4(age, Value("spot"), Value("lash"), 2 * Value("lipColor") - 1));
+            _material.SetVector("_Age", new Vector4(age, Value("spot"), 2 * Value("lipColor") - 1, 0));
         }
 
         public void Release()

@@ -8,6 +8,8 @@ Shader "Hidden/CharacterStudio/Strands"
         _Tip_Color("Tips", Color) = (.32,.24,.17,1)
         _SpecularMultiplier("Shine", Float) = .31
         _Smoothness("Smoothness", Float) = .255
+        [HideInInspector] _Layout("Strand coordinates", Float) = 0
+        [HideInInspector] _Facial("Facial hair", Float) = 0
         [HideInInspector] _Fringe("Soft edges", Float) = 0
         [HideInInspector] _Write("Depth", Float) = 1
         [HideInInspector] _Coverage("Coverage", Float) = 1
@@ -27,10 +29,10 @@ Shader "Hidden/CharacterStudio/Strands"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _BaseColor, _RootColor, _Tip_Color;
-                float _SpecularMultiplier, _Smoothness, _Fringe;
+                float _SpecularMultiplier, _Smoothness, _Fringe, _Layout, _Facial;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; };
+            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; };
             struct Output
             {
                 float4 position : SV_POSITION;
@@ -39,6 +41,7 @@ Shader "Hidden/CharacterStudio/Strands"
                 float3 normal : TEXCOORD2;
                 float fog : TEXCOORD3;
                 float3 strand : TEXCOORD4;
+                float4 card : TEXCOORD5;
             };
 
             Output Vert(Input v)
@@ -47,13 +50,38 @@ Shader "Hidden/CharacterStudio/Strands"
                 o.world = TransformObjectToWorld(v.vertex.xyz);
                 o.normal = TransformObjectToWorldNormal(v.normal);
                 // Выносим только полупрозрачную кромку. У основания нет отрыва от головы.
-                float loose = (1-v.uv.y) * (.5+.5*sin(v.uv.x*147+v.uv.y*5));
-                o.world += o.normal * (_Fringe * (.00032 + .0013 * loose));
+                o.card = _Layout > .5 && v.card.w > 0 ? v.card : float4(v.uv.x,1-v.uv.y,.5,1);
+                float loose = o.card.y * (.5+.5*sin(o.card.x*3.1+o.card.z*102+o.card.y*4));
+                float3 lateral = TransformObjectToWorldDir(v.tangent.xyz);
+                o.world += _Fringe * (o.normal * (.00028 + .0015 * loose) +
+                    lateral * (.00128 * o.card.y * sin(o.card.z*57 + o.card.y*6)));
                 o.position = TransformWorldToHClip(o.world);
                 o.strand = GetVertexNormalInputs(v.normal, v.tangent).bitangentWS;
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.fog = ComputeFogFactor(o.position.z);
                 return o;
+            }
+
+            // Единый силуэт прядей в цветном проходе и в карте теней.
+            float StrandAlpha(float4 card, float mapAlpha, out float broad, out float fine, out float wave)
+            {
+                float seed = card.z;
+                float along = card.y;
+                float across = card.x;
+                float bend = sin(along*6.28 + seed*32);
+                float u = across + (.015+.014*seed)*bend;
+                float strand = u * clamp(card.w*340,11,45) + seed*41;
+                fine = sin(6.283*strand + .76*sin(17*u+seed));
+                fine *= 1-smoothstep(.22,.74,fwidth(strand));
+                broad = sin(27*u+seed*55+sin(13*u+along*3));
+                wave = sin(8.7*strand + 1.8*sin(9*u + along*2.7));
+                wave *= 1-smoothstep(.15,.55,fwidth(strand));
+                // Меняем длину отдельных волокон внутри каждой полосы, оставляя живой край.
+                float end = .963+.04*broad+.033*fine+.026*wave;
+                float tips = 1-smoothstep(end-.128,end+.078,along);
+                float edges = smoothstep(0,.085,min(across,1-across));
+                float density = (.36+.64*edges)*(.845+.155*fine)*lerp(.89,1,smoothstep(0,.16,along));
+                return mapAlpha*density*tips;
             }
         ENDHLSL
         Pass
@@ -91,34 +119,50 @@ Shader "Hidden/CharacterStudio/Strands"
                 return response * light.color * light.distanceAttenuation * light.shadowAttenuation;
             }
 
+            // Пять выборок в пределах экранного отпечатка сглаживают короткую щетину.
+            half4 Stubble(Output i, float4 map)
+            {
+                float2 dx = ddx(i.uv)*.34, dy = ddy(i.uv)*.34;
+                float alpha = map.a*.36;
+                alpha += SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv+dx+dy).a*.16;
+                alpha += SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv+dx-dy).a*.16;
+                alpha += SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv-dx+dy).a*.16;
+                alpha += SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv-dx-dy).a*.16;
+                float brow = step(1.5,_Facial);
+                float3 n = normalize(i.normal);
+                Light key = GetMainLight();
+                float3 pigment = lerp(_BaseColor.rgb, _RootColor.rgb,.21);
+                float3 light = SampleSH(n)*.68 + key.color*(.18+.28*abs(dot(key.direction,n)));
+                float3 color = (.003 + pigment * (.68+.47*map.r)) * light;
+                float a = saturate(alpha*lerp(.57,.74,brow));
+                return half4(MixFog(color,i.fog),a);
+            }
+
             half4 Frag(Output i) : SV_Target
             {
                 half4 map = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv);
-                float alpha = map.a;
-                float coverage = saturate((alpha - .39) / max(fwidth(alpha), .14) + .5);
+                if (_Facial > .5) return Stubble(i,map);
                 float3 v = GetWorldSpaceNormalizeViewDir(i.world);
                 float3 n = normalize(i.normal);
                 n *= dot(v,n) < 0 ? -1 : 1;
-                // Направление роста извлекаем из V атласа, в том числе на зеркальных прядях.
                 float3 hair = ddx(i.world)*ddy(i.uv.x) - ddy(i.world)*ddx(i.uv.x);
                 float signUV = ddx(i.uv.y)*ddy(i.uv.x) - ddy(i.uv.y)*ddx(i.uv.x);
                 float3 flow = SafeNormalize(hair * (signUV >= 0 ? 1e6 : -1e6));
                 float3 t = dot(i.strand,i.strand) > .25 ? normalize(i.strand) : flow;
-                float strand = i.uv.x + .0021 * sin(18*i.uv.y + i.uv.x*92);
-                float broad = sin(231 * strand + 1.4 * cos(strand*78));
-                float fine = sin(2580*strand + sin(173*strand)) * (1-smoothstep(.00035,.0016,fwidth(strand)));
-                float band = .5*broad+.5*fine;
-                if (_Fringe > .5) clip(min(alpha - .055, .96 - alpha));
-                else clip(coverage - .025);
-                float along = saturate(1-i.uv.y);
-                float3 base = lerp(_RootColor.rgb*.57,_BaseColor.rgb,smoothstep(.035,.49,along));
-                base = lerp(base,_Tip_Color.rgb,smoothstep(.66,.99,along));
-                float thread = sin(1178*strand + .7*sin(895*strand) + 1.1*cos(9*i.uv.y + 170*strand));
-                thread *= 1-smoothstep(.0012,.0038,fwidth(strand));
-                float3 albedo = base * (.26+.69*map.r) * (1 + .14*broad + .24*fine + .16*thread);
-                albedo = lerp(albedo, dot(albedo,float3(.21,.72,.07)).xxx, .095);
-                float shift = .107 * band + .16*(map.r - .68);
-                float3 lit = max(.08,SampleSH(n)) * .56 * albedo;
+                float seed = i.card.z;
+                float along = i.card.y;
+                float broad, fine, wave;
+                float alpha = StrandAlpha(i.card, map.a, broad, fine, wave);
+                float coverage = saturate((alpha - .46)/max(fwidth(alpha),.31)+.5);
+                if (_Fringe > .5) clip(alpha-.035);
+                else clip(coverage-.025);
+                float3 base = lerp(_RootColor.rgb*.61,_BaseColor.rgb,smoothstep(.068,.48,along+.04*broad));
+                base = lerp(base,_Tip_Color.rgb,.88*smoothstep(.52,.98,along+.055*broad));
+                float variation = .81 + .33*seed + .17*broad + .25*fine + .16*wave;
+                float3 albedo = base * (.24+.77*map.r) * variation;
+                albedo = lerp(albedo, dot(albedo,float3(.21,.72,.07)).xxx, .089);
+                float shift = .079*broad+.045*fine+.074*(seed-.5)+.1*(map.r-.68);
+                float3 lit = max(.08,SampleSH(n)) * .51 * albedo;
                 Light key = GetMainLight(TransformWorldToShadowCoord(i.world));
                 lit += StrandLight(key,n,t,v,albedo,shift);
                 #if defined(_ADDITIONAL_LIGHTS) || defined(_ADDITIONAL_LIGHTS_VERTEX)
@@ -131,7 +175,7 @@ Shader "Hidden/CharacterStudio/Strands"
                         lit += StrandLight(local,n,t,v,albedo,shift);
                     LIGHT_LOOP_END
                 #endif
-                return half4(MixFog(lit,i.fog),_Fringe > .5 ? alpha*.61 : coverage);
+                return half4(MixFog(lit,i.fog),_Fringe > .5 ? alpha*.65 : coverage);
             }
             ENDHLSL
         }
@@ -145,7 +189,10 @@ Shader "Hidden/CharacterStudio/Strands"
             #pragma fragment Shadow
             half4 Shadow(Output i) : SV_Target
             {
-                clip(SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).a-.55);
+                clip(.5 - _Facial - _Fringe);
+                float broad, fine, wave;
+                float alpha = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).a;
+                clip(StrandAlpha(i.card, alpha, broad, fine, wave) - .46);
                 return 0;
             }
             ENDHLSL

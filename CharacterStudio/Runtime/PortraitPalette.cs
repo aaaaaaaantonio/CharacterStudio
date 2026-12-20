@@ -50,7 +50,7 @@ namespace CharacterStudio
         private readonly MaterialPropertyBlock _block = new();
         private static readonly string[] Settings =
         {
-            "warmth", "lightness", "matte", "irisRing", "irisFibre", "catchLight", "roots", "tips", "hairShine", "rightIris"
+            "warmth", "lightness", "matte", "irisRing", "irisFibre", "catchLight", "roots", "tips", "hairShine", "rightIris", "lash"
         };
         private readonly int[] _colors = new int[14];
         private readonly float[] _settings = new float[Settings.Length];
@@ -155,7 +155,7 @@ namespace CharacterStudio
                     _dye = new FabricDye(avatar, renderer, bones);
                     PortraitMesh.Refine(renderer, bones["Head"], root, _headSkin);
                 }
-                _hair.Bind(renderer);
+                _hair.Bind(renderer, avatar, rightEye >= 0);
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
@@ -168,6 +168,7 @@ namespace CharacterStudio
                         _base[0] = Pack(material.GetColor("_Base_Color") * Unpack(0xDAAC92));
                     }
                     else if (material.shader.name == "UMA/URP/Eye Iris") channel = i == rightEye ? ToneChannel.RightEye : ToneChannel.Eyes;
+                    else if (_hair.IsBrow(renderer, i)) channel = ToneChannel.Brows;
                     else if (material.shader.name == "Hidden/CharacterStudio/Strands" || HairSurface.Matches(material))
                         channel = ToneChannel.Hair;
                     else continue;
@@ -205,6 +206,7 @@ namespace CharacterStudio
             if (!changed) return;
             _ready = true;
             _dye?.Apply(profile, original);
+            _hair.SetDensity(_settings[10] + .5f);
             foreach (var (renderer, slot, material, channel) in _slots)
             {
                 renderer.GetPropertyBlock(_block, slot);
@@ -234,7 +236,17 @@ namespace CharacterStudio
                     _block.SetFloat("_OilSmoothness", .603f - .235f * matte);
                     _block.SetFloat("_SpecularAA", .63f);
                 }
-                else if (channel == ToneChannel.Hair)
+                else if (channel == ToneChannel.Brows &&
+                    (_colors[(int)ToneChannel.Brows] != 0 || !material.HasProperty("_Facial")))
+                {
+                    // При сбросе плоские брови возвращаются к атласу, объёмные наследуют причёску.
+                    bool strands = material.HasProperty("_Facial");
+                    var tint = Tint((int)ToneChannel.Brows, material, "_BaseColor", strands ? .64f : 1);
+                    tint.a = material.GetColor("_BaseColor").a;
+                    _block.SetColor("_BaseColor", tint);
+                    if (strands) _block.SetColor("_RootColor", tint);
+                }
+                else if (channel == ToneChannel.Hair || channel == ToneChannel.Brows)
                 {
                     var tint = Tint(1, material, "_BaseColor", .64f);
                     _block.SetColor("_BaseColor", tint);

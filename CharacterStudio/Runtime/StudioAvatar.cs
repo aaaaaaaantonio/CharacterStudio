@@ -104,7 +104,7 @@ namespace CharacterStudio
             if (_pigment == null)
             {
                 _pigment = new FacePigment(this);
-                _pigment.Create();
+                _pigment.Create(_avatar);
             }
             _pigment.Apply(face, original);
             bool changed = _preset != preset;

@@ -12,19 +12,74 @@ namespace CharacterStudio
         public static bool Matches(Material m) => m.shader.name == "Shader Graphs/UMA3_HairShader_URP" ||
             (m.name.StartsWith("UMA3_Hair_SinglePass") && m.HasProperty("_BaseColor"));
 
-        public void Bind(SkinnedMeshRenderer skin)
+        private readonly HashSet<(Renderer, int)> _brows = new();
+        private Material? _lashes;
+
+        public bool IsBrow(Renderer renderer, int slot) => _brows.Contains((renderer, slot));
+
+        public void SetDensity(float value)
+        {
+            if (_lashes != null) _lashes.SetFloat("_Density", Mathf.Clamp01(value));
+        }
+
+        private enum Part : byte { Hair, Beard, Brow, Lash }
+
+        public void Bind(SkinnedMeshRenderer skin, UMA.CharacterSystem.DynamicCharacterAvatar avatar, bool ownedMesh)
         {
             var shader = Shader.Find("Hidden/CharacterStudio/Strands");
             if (shader == null || !shader.isSupported) return;
+            var lashShader = Shader.Find("Hidden/CharacterStudio/Lashes");
+            var mesh = skin.sharedMesh;
+            if (mesh == null || !mesh.isReadable || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0)) return;
             var materials = skin.sharedMaterials;
+            // После уточнения исходные вершины остаются на своих местах.
+            var parts = new Part[mesh.vertexCount];
+            foreach (var slot in avatar.umaRecipe.GetAllSlots())
+            {
+                if (slot?.asset?.meshData == null) continue;
+                string id = slot.slotName;
+                Part kind = id == "UMA30_Eyelashes" ? Part.Lash :
+                    id.StartsWith("Beard_") ? Part.Beard :
+                    id == "UMA30_Eyebrows" || id.StartsWith("Eyebrows_") ? Part.Brow : Part.Hair;
+                if (kind == Part.Hair) continue;
+                int end = Mathf.Min(parts.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
+                for (int v = Mathf.Max(0, slot.vertexOffset); v < end; v++) parts[v] = kind;
+            }
+            var strips = new List<int>();
+            bool layout = ownedMesh && !mesh.HasVertexAttribute(VertexAttribute.TexCoord4);
             bool changed = false;
             for (int i = 0; i < materials.Length; i++)
             {
                 var m = materials[i];
-                if (m == null || !Matches(m) || !m.HasProperty("_BaseMap") || m.GetTexture("_BaseMap") == null)
+                if (m == null || i >= mesh.subMeshCount) continue;
+                bool lashes = m.shader.name == "Lit/LitShaderAlpha";
+                bool flatBrow = m.shader.name == "Universal Render Pipeline/Lit" &&
+                    m.name.StartsWith("UMA_SRP_DiffuseAlpha_URP") && m.HasProperty("_BaseColor");
+                if (!Matches(m) && !lashes && !flatBrow) continue;
+                var triangles = mesh.GetTriangles(i);
+                if (triangles.Length == 0) continue;
+                Part kind = parts[triangles[0]];
+                if (flatBrow)
+                {
+                    // Красим только отдельную сетку бровей. Другие части могут делить тот же атлас.
+                    if (System.Array.TrueForAll(triangles, v => parts[v] == Part.Brow)) _brows.Add((skin, i));
                     continue;
+                }
+                if (lashes)
+                {
+                    if (kind != Part.Lash || lashShader == null || !lashShader.isSupported) continue;
+                    _lashes = new Material(lashShader) { name = "Studio lashes" };
+                    _owned.Add(_lashes);
+                    materials[i] = _lashes;
+                    changed = true;
+                    continue;
+                }
+                if (!m.HasProperty("_BaseMap") || m.GetTexture("_BaseMap") == null) continue;
                 bool edge = m.name.StartsWith("UMA3_Hair_2ndPass");
-                var hair = new Material(shader) { name = "Studio " + m.name, renderQueue = edge ? 2995 : 2450 };
+                bool facial = kind == Part.Beard || kind == Part.Brow;
+                bool soft = edge || facial;
+                if (layout && !soft) strips.AddRange(triangles);
+                var hair = new Material(shader) { name = "Studio " + m.name, renderQueue = facial ? 2991 : edge ? 2995 : 2450 };
                 var tone = m.GetColor("_BaseColor");
                 hair.SetTexture("_BaseMap", m.GetTexture("_BaseMap"));
                 hair.SetTextureOffset("_BaseMap", m.GetTextureOffset("_BaseMap"));
@@ -33,13 +88,34 @@ namespace CharacterStudio
                 hair.SetColor("_RootColor", m.HasProperty("_RootColor") ? m.GetColor("_RootColor") : tone);
                 hair.SetColor("_Tip_Color", m.HasProperty("_Tip_Color") ? m.GetColor("_Tip_Color") : tone);
                 hair.SetFloat("_Fringe", edge ? 1 : 0);
-                hair.SetFloat("_Write", edge ? 0 : 1);
-                hair.SetFloat("_Coverage", edge ? 0 : 1);
-                hair.SetFloat("_Src", (float)(edge ? BlendMode.SrcAlpha : BlendMode.One));
-                hair.SetFloat("_Dst", (float)(edge ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
+                hair.SetFloat("_Facial", kind == Part.Brow ? 2 : facial ? 1 : 0);
+                hair.SetFloat("_Layout", layout && !facial ? 1 : 0);
+                hair.SetFloat("_Write", soft ? 0 : 1);
+                hair.SetFloat("_Coverage", soft ? 0 : 1);
+                hair.SetFloat("_Src", (float)(soft ? BlendMode.SrcAlpha : BlendMode.One));
+                hair.SetFloat("_Dst", (float)(soft ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
+                if (kind == Part.Brow) _brows.Add((skin, i));
                 _owned.Add(hair);
                 materials[i] = hair;
                 changed = true;
+            }
+            if (strips.Count > 0)
+            {
+                var uv = mesh.uv;
+                var flat = new float[uv.Length * 2];
+                for (int i = 0; i < uv.Length; i++)
+                {
+                    flat[i*2] = uv[i].x;
+                    flat[i*2+1] = uv[i].y;
+                }
+                var islands = StrandLayout.Build(flat, strips.ToArray());
+                var coords = new Vector4[islands.Length];
+                for (int i = 0; i < coords.Length; i++)
+                {
+                    var c = islands[i];
+                    coords[i] = new Vector4(c.Across, c.Along, c.Seed, c.Width);
+                }
+                mesh.SetUVs(4, coords);
             }
             if (changed) skin.sharedMaterials = materials;
         }
@@ -53,7 +129,8 @@ namespace CharacterStudio
             var seen = new bool[points.Count];
             for (int i = 0; i < materials.Length; i++)
             {
-                if (materials[i] == null || materials[i].shader.name != "Hidden/CharacterStudio/Strands") continue;
+                if (materials[i] == null || materials[i].shader.name != "Hidden/CharacterStudio/Strands" ||
+                    materials[i].GetFloat("_Facial") > 0) continue;
                 foreach (int v in mesh.GetTriangles(i))
                 {
                     if (seen[v]) continue;
@@ -90,6 +167,7 @@ namespace CharacterStudio
         {
             foreach (var m in _owned) Object.Destroy(m);
             _owned.Clear();
+            _brows.Clear();
         }
     }
 }

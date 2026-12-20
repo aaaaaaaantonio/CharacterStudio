@@ -8,11 +8,12 @@ Shader "Hidden/CharacterStudio/Pigment"
         _Brows("Brows", Color) = (.26,.18,.15,0)
         _Marks("Freckles, mole, liner, scar", Vector) = (0,0,0,0)
         _Decal("Stamp, x, y, size", Vector) = (0,0,0,0)
-        _Age("Age, birthmark, lashes", Vector) = (0,0,0,0)
+        _Age("Age, birthmark, lip gradient", Vector) = (0,0,0,0)
     }
     SubShader
     {
-        Tags { "Queue"="Geometry+10" "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        // Внутренняя сторона губ и зубы Human 3 рисуются в очереди AlphaTest (2450).
+        Tags { "Queue"="AlphaTest+10" "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
             Tags { "LightMode"="SRPDefaultUnlit" }
@@ -25,19 +26,24 @@ Shader "Hidden/CharacterStudio/Pigment"
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float4 _Lips, _Blush, _Shadow, _Brows, _Marks, _Decal, _Age;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float4 rest : TEXCOORD2; };
-            struct Output { float4 position : SV_POSITION; float4 rest : TEXCOORD0; };
+            struct Input { float4 vertex : POSITION; float4 rest : TEXCOORD2; float3 normal : NORMAL; };
+            struct Output { float4 position : SV_POSITION; float4 rest : TEXCOORD0; float3 normal : TEXCOORD1; float3 world : TEXCOORD2; };
 
             Output Vert(Input v)
             {
                 Output o;
                 o.position = TransformObjectToHClip(v.vertex.xyz);
                 o.rest = v.rest;
+                o.world = TransformObjectToWorld(v.vertex.xyz);
+                o.normal = TransformObjectToWorldNormal(v.normal);
                 return o;
             }
 
@@ -61,10 +67,59 @@ Shader "Hidden/CharacterStudio/Pigment"
                 return (.3 + .7 * hash) * (1 - smoothstep(.035, .185, length(q)));
             }
 
+            float Moisture(float3 n, float3 view, Light light)
+            {
+                float3 h = SafeNormalize(light.direction+view);
+                float nh = saturate(dot(h,n));
+                return (pow(nh,37)*.31 + pow(nh,153)*.47) * light.distanceAttenuation *
+                    dot(light.color, float3(.28,.62,.1)) * saturate(1.3*dot(n,light.direction));
+            }
+
+            // Мелкие бороздки привязаны к коже. Отражение меняется с позой и источниками света.
+            float3 LipSurface(Output i, float2 p, float mask)
+            {
+                float arc = p.x * (1 - p.y*.009) + .31*sin(p.x*1.1 + .48*p.y) + .15*cos(p.x*.65 + p.y*.92);
+                float fine = arc*5.7 + 1.7*sin(arc*1.44)+.47*sin(arc*3.94 + p.y*.61);
+                float detail = 1-smoothstep(1.5,4.1,fwidth(fine));
+                float crease = detail * pow(.5+.5*cos(fine),4);
+                float soft = .5+.5*sin(2.6*arc+.41*sin(2*arc)+.34*p.y);
+                float wet = 1-smoothstep(.35,5.7,abs(p.y+1.25));
+                float join = 1-smoothstep(.15,1.73,abs(p.y-.52+.52*cos(.24*p.x)));
+                float lower = 1-smoothstep(-1,1,p.y);
+                float lip = (1-.075*crease+.022*soft) * (1-.23*join);
+                float3 tint = lerp(float3(1.063,.81,.86),float3(1.1,.89,.92),lower);
+                float3 n = normalize(i.normal);
+                // Производная вдоль губ в координатах модели остаётся связана с кожей при повороте камеры.
+                float2 du = ddx(p), dv = ddy(p);
+                float flip = du.x*dv.y < du.y*dv.x ? -1 : 1;
+                float3 axis = SafeNormalize((ddx(i.world)*dv.y - ddy(i.world)*du.y) * (flip*1e4));
+                n = normalize(n + axis*(.039*detail*sin(fine)+.024*(soft-.5)));
+                float3 view = GetWorldSpaceNormalizeViewDir(i.world);
+                float sheen = Moisture(n,view,GetMainLight());
+                #if defined(_ADDITIONAL_LIGHTS) || defined(_ADDITIONAL_LIGHTS_VERTEX)
+                    InputData inputData = (InputData)0;
+                    inputData.positionWS = i.world;
+                    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.position);
+                    uint count = GetAdditionalLightsCount();
+                    LIGHT_LOOP_BEGIN(count)
+                        sheen += Moisture(n,view,GetAdditionalLight(lightIndex,i.world));
+                    LIGHT_LOOP_END
+                #endif
+                float shine = sheen * (.11+.57*lower+.47*wet) * (.84+.32*soft-.32*crease);
+                float3 highlight = float3(.66,.93,1) * min(1.2,shine) * (1-.47*join);
+                return lerp(1, lip*tint + highlight, mask);
+            }
+
             half4 Frag(Output i) : SV_Target
             {
                 float2 p = i.rest.xy;
                 float2 q = float2(abs(p.x), p.y);
+                if (i.rest.w < -.5)
+                {
+                    float front = smoothstep(88,121,i.rest.z)*(1-.64*smoothstep(6,23,q.x));
+                    float exposure = .18 + front * lerp(.28,.50,smoothstep(-3,4,p.y));
+                    return half4(exposure * float3(1,.93,.91),1);
+                }
                 float3 c = 1;
                 float depth = smoothstep(68, 96, i.rest.z);
                 float cheek = Patch(q - float2(37,34), float2(32,23), .06);
@@ -90,8 +145,6 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float browArc = q.y - 78 - 3.2 * sin((q.x-18)*.115);
                 float brow = Patch(float2(q.x-32,browArc),float2(23,5.3),.12);
                 c *= lerp(1, .41 + 1.15 * _Brows.rgb, brow*_Brows.a);
-                float lashes = Patch(float2(eye.x-2,arc-.35),float2(17,2.1),.26);
-                c *= 1 - .68 * _Age.z * lashes * (.7 + .28 * sin((eye.x - .4 * arc) * 6.7));
                 float eyeCrease = q.y - .12 * (q.x - 45) - 61;
                 float wrinkles = (1-smoothstep(.04, .98,abs(sin(eyeCrease*1.1))))*Patch(q-float2(52,62),float2(10,8),.05);
                 float fold = Patch(float2(q.x-17+.38*(p.y-20),p.y-11),float2(2.6,18),.03);
@@ -102,7 +155,9 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float lipBottom = -8.7 * pow(lipEdge,.62);
                 float lips = smoothstep(lipBottom-1,lipBottom+1,p.y)*(1-smoothstep(lipTop-.8,lipTop+.7,p.y));
                 lips *= 1 - smoothstep(20,24,q.x);
-                c *= lerp(1, .17 + 1.24 * _Lips.rgb, lips * _Lips.a * saturate(1 - _Age.w * (abs(p.y)*.083 - .28)));
+                float relief = (1-smoothstep(14,22,q.x))*smoothstep(lipBottom+.2,lipBottom+2,p.y);
+                c *= LipSurface(i,p, lips*depth*relief);
+                c *= lerp(1, .17 + 1.24 * _Lips.rgb, lips * _Lips.a * saturate(1 - _Age.z * (abs(p.y)*.083 - .28)));
                 return half4(lerp(1,c,depth) * (1 - smoothstep(48,80,i.rest.z) * .55 * i.rest.w),1);
             }
             ENDHLSL
