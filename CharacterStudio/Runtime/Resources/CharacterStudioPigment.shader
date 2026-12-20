@@ -30,8 +30,8 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float4 _Lips, _Blush, _Shadow, _Brows, _Marks, _Decal, _Age;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float3 rest : TEXCOORD2; };
-            struct Output { float4 position : SV_POSITION; float3 rest : TEXCOORD0; };
+            struct Input { float4 vertex : POSITION; float4 rest : TEXCOORD2; };
+            struct Output { float4 position : SV_POSITION; float4 rest : TEXCOORD0; };
 
             Output Vert(Input v)
             {
@@ -68,6 +68,10 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float3 c = 1;
                 float depth = smoothstep(68, 96, i.rest.z);
                 float cheek = Patch(q - float2(37,34), float2(32,23), .06);
+                float bridge = Patch(p-float2(0,29),float2(13,16),.14);
+                float socket = Patch(q-float2(33,63),float2(27,16),.38);
+                c *= 1 + float3(.064,-.074,-.068) * (cheek + .8 * bridge);
+                c *= 1 - float3(.064,.103,.08) * socket;
                 float freckles = Specks(p * .265) * .75 + Specks(p * .43 + .9) * .26;
                 float frecklesArea = Patch(float2(p.x,p.y-40), float2(59,19), .28);
                 c *= 1 - float3(.45,.64,.78) * _Marks.x * freckles * frecklesArea;
@@ -99,7 +103,7 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float lips = smoothstep(lipBottom-1,lipBottom+1,p.y)*(1-smoothstep(lipTop-.8,lipTop+.7,p.y));
                 lips *= 1 - smoothstep(20,24,q.x);
                 c *= lerp(1, .17 + 1.24 * _Lips.rgb, lips * _Lips.a * saturate(1 - _Age.w * (abs(p.y)*.083 - .28)));
-                return half4(lerp(1,c,depth),1);
+                return half4(lerp(1,c,depth) * (1 - smoothstep(48,80,i.rest.z) * .55 * i.rest.w),1);
             }
             ENDHLSL
         }

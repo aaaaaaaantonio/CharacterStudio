@@ -28,9 +28,9 @@ namespace CharacterStudio
             bool warm = mode == PortraitLightMode.Warm;
             _light.color = day ? new Color(.86f, .94f, 1) : warm ?
                 new Color(1, .77f, .55f) : new Color(1, .946f, .883f);
-            _light.intensity = day ? 2.3f : warm ? 1.26f : 1.65f;
-            _fill.intensity = day ? .61f : warm ? .19f : .33f;
-            _rim.intensity = warm ? 1.26f : .69f;
+            _light.intensity = day ? 2.15f : warm ? 1.68f : 2.03f;
+            _fill.intensity = day ? .48f : warm ? .12f : .215f;
+            _rim.intensity = warm ? 1.36f : .94f;
             _rim.color = day ? new Color(.86f, .92f, 1f) : new Color(1, .88f, .72f);
         }
 

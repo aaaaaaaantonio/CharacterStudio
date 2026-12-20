@@ -46,11 +46,20 @@ namespace CharacterStudio
             var normals = mesh.normals;
             float hip = bones["Hips"].position.y;
             float floor = model.transform.position.y;
+            float shoulder = bones.TryGetValue("LeftArm", out var arm) ? arm.position.y : float.PositiveInfinity;
             for (int i = 0; i < vertices.Length && i < normals.Length; i++)
             {
-                float y = renderer.transform.TransformPoint(positions[i]).y;
+                var world = renderer.transform.TransformPoint(positions[i]);
+                float y = world.y;
                 if (zones[i] == ToneChannel.Top)
-                    vertices[i] += normals[i] * (.019f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .022f) / .18f));
+                {
+                    float hem = .019f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .022f) / .18f);
+                    // Оставляем посадку горловины, отводим ткань только на плечах.
+                    float side = Mathf.Abs(model.transform.InverseTransformPoint(world).x);
+                    float sleeve = .0024f * Mathf.InverseLerp(.089f, .137f, side) *
+                        Mathf.Clamp01(1 - Mathf.Abs(y - shoulder) / .14f);
+                    vertices[i] += normals[i] * (hem + sleeve);
+                }
                 if (zones[i] == ToneChannel.Bottom && y < floor + .27f)
                     vertices[i] -= normals[i] * (.019f * Mathf.Clamp01((floor + .27f - y) / .105f));
             }
@@ -80,8 +89,23 @@ namespace CharacterStudio
                         materials.Add(materials[i]);
                         mesh.subMeshCount = n + 1;
                     }
-                    if (partitions.Count > 1) mesh.SetTriangles(pair.Value, n, false);
-                    if (pair.Key >= ToneChannel.Top) _slots.Add((n, pair.Key, materials[i]));
+                    if (pair.Key == ToneChannel.Top && materials[n].shader.name == "Shader Graphs/UMA3_Lit(Specular)")
+                    {
+                        // У этого шейдера односторонняя отрисовка. Через вырез видна изнанка воротника.
+                        var collar = pair.Value;
+                        int countBefore = collar.Count;
+                        for (int j = 0; j < countBefore; j += 3)
+                        {
+                            var p = renderer.transform.TransformPoint(positions[collar[j]]);
+                            if (p.y < shoulder - .085f ||
+                                Mathf.Abs(model.transform.InverseTransformPoint(p).x) > .14f) continue;
+                            collar.Add(collar[j]);
+                            collar.Add(collar[j+2]);
+                            collar.Add(collar[j+1]);
+                        }
+                    }
+                    if (partitions.Count > 1 || pair.Value.Count != tri.Length) mesh.SetTriangles(pair.Value, n, false);
+                    if (pair.Key >= ToneChannel.Top) _slots.Add((n, pair.Key, materials[n]));
                     first = false;
                 }
             }

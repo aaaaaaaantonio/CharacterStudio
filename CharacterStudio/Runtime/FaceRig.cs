@@ -98,6 +98,9 @@ namespace CharacterStudio
         private readonly List<Joint> _joints = new(24);
         private readonly Joint _head, _jaw, _upperLip, _lowerLip;
         private Vector3 _eyeCenter;
+        private readonly Transform _headBone;
+        private Vector3 _lidUp;
+        internal event System.Action<Vector3, float, Vector3, Vector3>? LidPose;
         public Vector3 CurrentEyes => (_left.Eye + _right.Eye) * .5f;
         public Vector3 EyeCenter => _root.TransformPoint(_eyeCenter);
         private readonly Side _left, _right;
@@ -105,7 +108,8 @@ namespace CharacterStudio
         public FaceRig(Transform root, IReadOnlyDictionary<string, Transform> bones)
         {
             _root = root;
-            _head = new Joint(bones["Head"]);
+            _headBone = bones["Head"];
+            _head = new Joint(_headBone);
             _joints.Add(_head);
             _joints.Add(_jaw = new Joint(bones["Mandible"]));
             _joints.Add(_upperLip = new Joint(bones["LipsSuperior"]));
@@ -118,6 +122,7 @@ namespace CharacterStudio
         public void Capture()
         {
             foreach (var joint in _joints) joint.Capture(_root);
+            _lidUp = _headBone.InverseTransformDirection(_root.up);
             _eyeCenter = _root.InverseTransformPoint((_left.Eye + _right.Eye) * .5f);
         }
 
@@ -136,6 +141,7 @@ namespace CharacterStudio
             _lowerLip.Move(-.0012f * opening, 0, .0025f * round);
             _left.Apply(frame, weight, mood, mouth);
             _right.Apply(frame, weight, mood, mouth);
+            LidPose?.Invoke(_headBone.TransformDirection(_lidUp), Mathf.Clamp01(frame.Blink), _left.Eye, _right.Eye);
         }
 
         public void Restore() => Apply(default, 0);

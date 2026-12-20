@@ -500,12 +500,12 @@ namespace CharacterStudio
                 StudioLighting(LightMode);
                 _fill.enabled = _rim.enabled = true;
                 var head = Avatar.Head.position;
-                _light.transform.position = head + pose * new Vector3(.52f, .43f, 1.18f);
+                _light.transform.position = head + pose * new Vector3(.71f, .55f, 1.07f);
                 _fill.transform.position = head + pose * new Vector3(-.57f, .17f, .81f);
                 _rim.transform.position = head + pose * new Vector3(-.6f, .52f, -.47f);
                 var camera = portraitCamera;
                 var rotation = Quaternion.Euler(1.5f, Yaw - 35, 0);
-                float behindPanel = FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
+                float behindPanel = HidePanel ? 0 : FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
                 if (PairActive) { FramePair(behindPanel); return; }
                 float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
                 var target = PortraitFraming.Center(Avatar, LockedGroup ?? Group, Zoom, rotation);

@@ -36,6 +36,7 @@ namespace CharacterStudio
                     avatar.Show(true);
                     avatar.Apply(options[i], _faces[i], true);
                     avatar.Root.SetPositionAndRotation(Stage, Quaternion.Euler(0, 145, 0));
+                    avatar.Rig.Restore();
                     var center = avatar.Head.position + Vector3.up * .05f;
                     var angle = Quaternion.Euler(0, -35, 0);
                     _light.transform.position = center + avatar.Root.rotation * new Vector3(.35f, .4f, 1.15f);
