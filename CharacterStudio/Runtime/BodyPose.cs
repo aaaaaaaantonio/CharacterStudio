@@ -15,7 +15,9 @@ namespace CharacterStudio
         private readonly Transform[] _joints;
         private readonly Quaternion[] _rest;
         private bool _posed;
-        private float _sole;
+        private float _sole = float.NaN, _seatedLean = float.NaN;
+        private readonly Quaternion[] _lap = new Quaternion[4];
+        public float SeatDepth { get; private set; }
 
         public BodyPose(StudioAvatar actor, Dictionary<string, Transform> bones)
         {
@@ -27,7 +29,24 @@ namespace CharacterStudio
             _rest = new Quaternion[_joints.Length];
         }
 
-        public void MeasureFloor() => _sole = _bones["LeftFoot"].position.y - _actor.Root.position.y;
+        // Высота щиколотки в T-позе не учитывает толщину подошвы и наклон стопы.
+        // Перемеряем только первый полноразмерный кадр после смены формы или модели.
+        public void MeasureFloor() => _sole = _seatedLean = float.NaN;
+
+        private float FootOffset(float ankle)
+        {
+            var mesh = new Mesh();
+            try
+            {
+                var skin = _actor.Skin;
+                skin.BakeMesh(mesh);
+                float bottom = float.PositiveInfinity;
+                foreach (var vertex in mesh.vertices)
+                    bottom = Mathf.Min(bottom, skin.transform.TransformPoint(vertex).y);
+                return float.IsFinite(bottom) ? ankle - bottom : ankle - _actor.Root.position.y;
+            }
+            finally { Object.Destroy(mesh); }
+        }
 
         public void Capture()
         {
@@ -86,15 +105,23 @@ namespace CharacterStudio
                 Aim(side + "Arm", side + "ForeArm", upper);
                 Aim(side + "ForeArm", side + "Hand", forearm);
                 Aim(side + "Hand", side + "HandFinger03_01", sit ? new Vector3(-.19f * sign, -.24f, 1) : forearm);
-                if (sit)
+            }
+            if (sit)
+            {
+                bool update = _seatedLean != lean;
+                if (update)
                 {
-                    var wrist = _bones[side + "Hand"];
-                    var direction = (_bones[side + "HandFinger03_01"].position - wrist.position).normalized;
-                    var thumb = Vector3.ProjectOnPlane(_bones[side + "HandFinger01_02"].position - wrist.position, direction);
-                    var across = Vector3.ProjectOnPlane(root.right * sign, direction);
-                    wrist.rotation = Quaternion.AngleAxis(Vector3.SignedAngle(thumb, across, direction), direction) * wrist.rotation;
+                    _seatedLean = lean;
+                    SeatDepth = _actor.FitSeatedPose();
+                }
+                for (int i=0; i<_lap.Length; i++)
+                {
+                    var joint = _joints[i/2*6 + 4 + i%2];
+                    if (update) _lap[i] = joint.localRotation;
+                    else joint.localRotation = _lap[i];
                 }
             }
+            if (!float.IsFinite(_sole)) _sole = FootOffset(low);
             root.position += Vector3.up * (root.position.y + _sole - low);
         }
     }

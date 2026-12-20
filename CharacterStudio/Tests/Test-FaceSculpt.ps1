@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/FaceSculpt.cs"
+Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/OutfitSet.cs","$PSScriptRoot/../Runtime/FaceSculpt.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach ($id in 'noseWidth','nosePosition','nosePronounced','mouthSize','lipsSize','jawsSize','jawsPosition',
     'chinSize','chinPosition','chinPronounced','cheekPosition','cheekWidth','cheekPronounced','eyeSpacing','EyePosition',

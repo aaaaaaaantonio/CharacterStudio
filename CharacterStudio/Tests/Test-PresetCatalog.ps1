@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $r="$PSScriptRoot/../Runtime"
-Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/SkinLayers.cs","$r/Outfit.cs","$r/FaceVariation.cs","$r/PresetCatalog.cs","$r/StudioPresets.cs"
+Add-Type -Path "$r/FaceDraft.cs","$r/OutfitSet.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/SkinLayers.cs","$r/Outfit.cs","$r/FaceVariation.cs","$r/PresetCatalog.cs","$r/StudioPresets.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach ($id in ('headWidth jawsSize jawsPosition mandibleSize chinSize chinPosition chinPronounced cheekWidth cheekPronounced cheekSize cheekPosition lowCheekPosition lowCheekPronounced eyeSize eyeSpacing eyeRotation EyePosition BrowPosition noseSize noseWidth nosePronounced noseCurve noseInclination nosePosition mouthSize lipsSize foreheadSize foreheadPosition earsSize earsPosition earsRotation earsPitch earsYaw' -split ' ')) { $dna[$id]=0.5 }
 function New-PresetProfile([bool]$beard) {

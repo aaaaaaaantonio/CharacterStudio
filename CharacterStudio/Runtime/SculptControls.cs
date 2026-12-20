@@ -12,6 +12,7 @@ namespace CharacterStudio
         public void StopInput(CharacterEditor viewer)
         {
             EndLayerGesture(viewer.Face,true);
+            StopWardrobeInput();
             _field = -1;
             _sculpt?.Finish(false);
             _sculpt = null;
@@ -91,6 +92,12 @@ namespace CharacterStudio
             if (e.keyCode == KeyCode.Escape && _escapeHeld)
             {
                 if (e.type == EventType.KeyUp) _escapeHeld = false;
+                return true;
+            }
+            if ((_transferring || _innerPalette) && viewer.ClothesOpen && e.keyCode==KeyCode.Escape)
+            {
+                _escapeHeld=e.type==EventType.KeyDown;
+                StopWardrobeInput();
                 return true;
             }
             if (_sculpt != null || _dragLayer != null)

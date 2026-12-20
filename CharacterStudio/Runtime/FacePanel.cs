@@ -335,6 +335,7 @@ namespace CharacterStudio
             bool dialogue = viewer.DialoguePanel;
             bool body = viewer.BodyOpen, clothes = viewer.ClothesOpen;
             bool details = viewer.DetailsOpen;
+            if (!clothes) StopWardrobeInput();
             bool family = viewer.FamilyOpen, movement = viewer.MovementOpen;
             bool extra = details || body || clothes || family || movement;
             bool colors = !dialogue && !extra && viewer.Group == PortraitFraming.Colors;
@@ -379,6 +380,8 @@ namespace CharacterStudio
                 dialogue ? "Мимика не меняет форму лица" :
                 family ? "V    Закрепить группы черт" :
                 movement ? "Настройки сохраняются вместе с образом" :
+                clothes && _transferring ? "Esc    Закрыть предпросмотр без изменений" :
+                EditingInner(viewer) ? "Щёлкните по числу или коду HEX для ввода" :
                 clothes ? "G    Вернуться к лицу" :
                 body ? "Повторный щелчок по шагу ставит паузу" :
                 MarksOpen(viewer) && _layerPage == 0 ? "Выберите слой, затем рисунок" :
@@ -407,10 +410,10 @@ namespace CharacterStudio
                 else viewer.Face.Reset();
             }
             Fill(new Rect(x, bottom - 82, 338, 1), Line);
-            GUI.enabled = GUI.enabled && !viewer.Fitting;
+            GUI.enabled = GUI.enabled && !viewer.Fitting && !(clothes && _transferring);
             if (Button(new Rect(x + 154, bottom - 65, 184, 44), "Применить", Pine, Paper)) Finish(viewer, true);
             GUI.enabled = enabled;
-            if (Button(new Rect(x, bottom - 65, 144, 44), "Отмена   Esc", Stone, Ink)) Finish(viewer, false);
+            if (Button(new Rect(x, bottom - 65, 144, 44), clothes && _transferring ? "Отменить всё" : "Отмена   Esc", Stone, Ink)) Finish(viewer, false);
         }
 
         private void Traits(CharacterEditor viewer, float x, float y, float bottom)

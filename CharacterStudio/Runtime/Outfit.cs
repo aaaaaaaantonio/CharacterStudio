@@ -16,7 +16,8 @@ namespace CharacterStudio
             Slot("bottom", "Низ", 3);
             Slot("shoes", "Обувь", 2);
             Slot("wrist", "Браслет", 2);
-            profile.CombinationAllowed = values => values["top"] < .25f || values["wrist"] == 0;
+            profile.Outfits = new OutfitSet(profile,Group);
+            profile.CombinationAllowed = OutfitSet.Allowed;
         }
 
         public static int Index(FaceProfile face, string slot, bool original = false) =>
@@ -26,16 +27,16 @@ namespace CharacterStudio
         public static int Key(FaceProfile face, bool original) =>
             Index(face, "hairStyle", original) | Index(face, "beard", original) << 4 |
             Index(face, "top", original) << 8 | Index(face, "bottom", original) << 12 |
-            Index(face, "shoes", original) << 16;
+            Index(face, "shoes", original) << 16 | Index(face, "inner", original) << 20;
 
         private static bool Valid(FaceProfile face, string id, int index) =>
             face.Has(id) && face.Control(id).Steps == 8 && index >= 0 && index <= 8 * face.Control(id).Max &&
-            !(id == "wrist" && index != 0 && Index(face, "top") >= 2);
+            OutfitSet.CanWear(face,id,index);
 
         private static void Wear(FaceProfile face, string slot, int n)
         {
             face.Control(slot).Value = n / 8f;
-            if (slot == "top" && n >= 2) face.Control("wrist").Value = 0;
+            if (slot=="top") OutfitSet.ClearIncompatible(face,n);
         }
 
         public static bool Pick(FaceProfile face, string id, int index)
@@ -52,6 +53,8 @@ namespace CharacterStudio
             if ((uint)set > 2 || !face.Has("top")) return;
             face.BeginEdit();
             Wear(face, "top", set);
+            Wear(face, "inner", 0);
+            OutfitSet.WriteInner(face,-1);
             Wear(face, "bottom", set);
             Wear(face, "shoes", set == 1 ? 1 : 0);
             Wear(face, "wrist", set == 1 ? 2 : 0);
@@ -73,7 +76,8 @@ namespace CharacterStudio
             };
             target.BeginEdit();
             Wear(target, slot, index);
-            target.CopyTone(source, color);
+            if (slot=="inner") OutfitSet.WriteInner(target,OutfitSet.Rgb(source,OutfitSet.Active(source),slot));
+            else target.CopyTone(source, color);
             if (slot == "hairStyle")
             {
                 foreach (var t in source.All)

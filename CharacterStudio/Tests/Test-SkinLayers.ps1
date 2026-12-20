@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 $r="$PSScriptRoot/../Runtime"
 if (!(Test-Path -LiteralPath "$r/SkinLayers.cs")) {throw 'Missing SkinLayers. No second layer.'}
-Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/SkinLayers.cs"
+Add-Type -Path "$r/FaceDraft.cs","$r/OutfitSet.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/SkinLayers.cs"
 function New-MarkedFace {
     $genes=[System.Collections.Generic.Dictionary[string,single]]::new()
     $genes.Add('noseWidth',.5)

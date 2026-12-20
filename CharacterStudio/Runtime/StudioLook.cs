@@ -39,7 +39,7 @@ namespace CharacterStudio
         {
             string Code(ToneChannel channel, string[]? ids = null)
             {
-                int rgb = profile.Rgb(channel);
+                int rgb = profile.BaseTone(channel) - FaceProfile.FirstRgb;
                 return rgb >= 0 ? "#" + rgb.ToString("X6") : ids != null ? ids[profile.Tone(channel)] : "base";
             }
             var result = new StudioLook
@@ -152,7 +152,8 @@ namespace CharacterStudio
             foreach (var trait in profile.All)
                 if (group == -1 || group == trait.Group || group == trait.AnatomyGroup) trait.Draft.Value =
                     values.TryGetValue(trait.Id, out float restored) ? restored : trait.Draft.Original;
-            if (group == -1 || group == 8) profile.RestoreTones(tones);
+            if (group == -1) profile.RestoreTones(tones);
+            else if (group == 8) profile.RestorePalette(tones,values);
             profile.EndEdit();
             return true;
         }

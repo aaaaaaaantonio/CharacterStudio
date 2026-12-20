@@ -8,10 +8,16 @@ namespace CharacterStudio
 {
     internal sealed class FabricDye
     {
+        // Поддёвка имеет собственный цвет внутри наряда. Остальные каналы совпадают с палитрой v3.
+        private enum Piece
+        {
+            None=0, Top=(int)ToneChannel.Top, Bottom=(int)ToneChannel.Bottom, Shoes=(int)ToneChannel.Shoes,
+            Accessory=(int)ToneChannel.Accessory, Inner
+        }
         private readonly SkinnedMeshRenderer _renderer;
-        private readonly List<(int slot, ToneChannel channel, Material source)> _slots = new();
-        private readonly Dictionary<ToneChannel, Material> _paint = new();
-        public bool IsTop(int index) => _slots.Exists(item => item.slot == index && item.channel == ToneChannel.Top);
+        private readonly List<(int slot, Piece channel, Material source)> _slots = new();
+        private readonly Dictionary<Piece, Material> _paint = new();
+        public bool IsTop(int index) => _slots.Exists(item => item.slot == index && item.channel == Piece.Top);
         private readonly Transform _hand, _elbow;
         private GameObject? _band;
         private Mesh? _ring;
@@ -23,19 +29,30 @@ namespace CharacterStudio
             _elbow = bones["LeftForeArm"];
             var mesh = renderer.sharedMesh;
             var materials = renderer.sharedMaterials.ToList();
-            var zones = new ToneChannel[mesh.vertexCount];
-            bool jacket = false, joggers = false;
+            var zones = new Piece[mesh.vertexCount];
+            var body = new bool[mesh.vertexCount];
+            bool jacket = false, joggers = false, hoodie = false, innerTop = false;
             foreach (var slot in model.umaRecipe.GetAllSlots())
             {
                 if (slot == null || slot.asset == null || slot.asset.meshData == null) continue;
                 string id = slot.slotName.ToLowerInvariant();
+                if (id.StartsWith("uma30_body_udim"))
+                {
+                    int from = Mathf.Max(0,slot.vertexOffset);
+                    int to = Mathf.Min(body.Length,slot.vertexOffset + slot.asset.meshData.vertexCount);
+                    if (from<to) System.Array.Fill(body,true,from,to-from);
+                    continue;
+                }
                 if (id.StartsWith("male_")) id = id.Substring(5);
                 jacket |= id.StartsWith("jacket");
+                hoodie |= id.StartsWith("hoodie");
+                innerTop |= id.StartsWith("underwear_bra");
                 joggers |= id.StartsWith("sweatpants");
-                ToneChannel channel;
-                if (id.StartsWith("shoe") || id.Contains("boots")) channel = ToneChannel.Shoes;
-                else if (id.StartsWith("skirt") || id.StartsWith("tights") || id.StartsWith("shorts") || id.Contains("pants")) channel = ToneChannel.Bottom;
-                else if (id.StartsWith("jacket") || id.StartsWith("tshirt") || id.StartsWith("hoodie") || id.StartsWith("sportswear")) channel = ToneChannel.Top;
+                Piece channel;
+                if (id.StartsWith("underwear_bra") || id.StartsWith("underwear_white_granit_top")) channel=Piece.Inner;
+                else if (id.StartsWith("shoe") || id.Contains("boots")) channel = Piece.Shoes;
+                else if (id.StartsWith("skirt") || id.StartsWith("tights") || id.StartsWith("shorts") || id.Contains("pants")) channel = Piece.Bottom;
+                else if (id.StartsWith("jacket") || id.StartsWith("tshirt") || id.StartsWith("hoodie") || id.StartsWith("sportswear")) channel = Piece.Top;
                 else continue;
                 int end = Mathf.Min(zones.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
                 for (int i = Mathf.Max(slot.vertexOffset, 0); i < end; i++) zones[i] = channel;
@@ -55,7 +72,15 @@ namespace CharacterStudio
             {
                 var world = renderer.transform.TransformPoint(positions[i]);
                 float y = world.y;
-                if (zones[i] == ToneChannel.Top)
+                if (jacket && body[i])
+                {
+                    // Под закрытым рукавом сетка тела сгибается иначе, чем шов куртки.
+                    float side = Mathf.Abs(model.transform.InverseTransformPoint(world).x);
+                    float cuff = Mathf.InverseLerp(.064f,.122f,side) * Mathf.InverseLerp(.41f,.28f,side);
+                    float depth = Mathf.InverseLerp(.24f,.11f,Mathf.Abs(y-shoulder+.068f));
+                    vertices[i] -= normals[i] * (.043f * cuff * depth);
+                }
+                if (zones[i] == Piece.Top)
                 {
                     float hem = .019f * Mathf.Clamp01(1 - Mathf.Abs(y - hip - .022f) / .18f);
                     // Оставляем посадку горловины, отводим ткань только на плечах.
@@ -63,9 +88,22 @@ namespace CharacterStudio
                     float sleeve = .0024f * Mathf.InverseLerp(.089f, .137f, side) *
                         Mathf.Clamp01(1 - Mathf.Abs(y - shoulder) / .14f);
                     float lining = jacket ? .004f * Mathf.InverseLerp(.038f,.092f,side) : 0;
+                    if (jacket)
+                    {
+                        // При сгибе плеча пройме нужен запас по обе стороны шва.
+                        float armhole = Mathf.InverseLerp(.08f,.14f,side) * Mathf.InverseLerp(.38f,.25f,side);
+                        lining += .016f * armhole * Mathf.Clamp01(1 - Mathf.Abs(y-shoulder+.065f)/.22f);
+                    }
+                    // У открытой толстовки материал внутреннего топа выступал на груди и вблизи бретелей.
+                    if (hoodie && innerTop)
+                    {
+                        float chest = Mathf.InverseLerp(shoulder-.37f,shoulder-.22f,y) *
+                            Mathf.InverseLerp(shoulder+.1f,shoulder+.03f,y);
+                        lining += .012f * chest * Mathf.InverseLerp(.21f,.14f,side);
+                    }
                     vertices[i] += normals[i] * (hem + sleeve + lining);
                 }
-                if (zones[i] == ToneChannel.Bottom && y < floor + .27f)
+                if (zones[i] == Piece.Bottom && y < floor + .27f)
                     // У узких манжет нет запаса для подворота внутрь обуви.
                     vertices[i] += normals[i] * ((joggers ? .002f : -.019f) * Mathf.Clamp01((floor + .27f - y) / .105f));
             }
@@ -75,8 +113,8 @@ namespace CharacterStudio
             for (int i = 0; i < count; i++)
             {
                 int[] tri = mesh.GetTriangles(i);
-                if (tri.Length == 0 || !tri.Any(v => zones[v] >= ToneChannel.Top)) continue;
-                var partitions = new SortedDictionary<ToneChannel, List<int>>();
+                if (tri.Length == 0 || !tri.Any(v => zones[v] >= Piece.Top)) continue;
+                var partitions = new SortedDictionary<Piece, List<int>>();
                 for (int j = 0; j < tri.Length; j += 3)
                 {
                     var c = zones[tri[j]];
@@ -95,7 +133,7 @@ namespace CharacterStudio
                         materials.Add(materials[i]);
                         mesh.subMeshCount = n + 1;
                     }
-                    if (pair.Key == ToneChannel.Top && materials[n].shader.name == "Shader Graphs/UMA3_Lit(Specular)")
+                    if (pair.Key == Piece.Top && materials[n].shader.name == "Shader Graphs/UMA3_Lit(Specular)")
                     {
                         // У этого шейдера односторонняя отрисовка. Через вырез видна изнанка воротника.
                         var collar = pair.Value;
@@ -111,34 +149,36 @@ namespace CharacterStudio
                         }
                     }
                     if (partitions.Count > 1 || pair.Value.Count != tri.Length) mesh.SetTriangles(pair.Value, n, false);
-                    if (pair.Key >= ToneChannel.Top) _slots.Add((n, pair.Key, materials[n]));
+                    if (pair.Key >= Piece.Top) _slots.Add((n, pair.Key, materials[n]));
                     first = false;
                 }
             }
             renderer.sharedMaterials = materials.ToArray();
         }
 
-        private Material Colorize(ToneChannel channel, int color)
+        private Material Colorize(Piece channel, int color)
         {
             if (!_paint.TryGetValue(channel, out var material))
             {
                 material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
                 material.SetFloat("_Cull", 0);
-                material.SetFloat("_Smoothness", channel == ToneChannel.Accessory ? .54f : .23f);
+                material.SetFloat("_Smoothness", channel == Piece.Accessory ? .54f : .23f);
                 _paint.Add(channel, material);
             }
             material.color = PortraitPalette.Unpack(color);
             return material;
         }
 
-        public bool Available(ToneChannel channel) => channel == ToneChannel.Accessory || _slots.Any(s => s.channel == channel);
+        public bool Available(ToneChannel channel) => channel == ToneChannel.Accessory || _slots.Any(s => s.channel == (Piece)channel);
 
         public void Apply(FaceProfile profile, bool original)
         {
             var materials = _renderer.sharedMaterials;
             foreach (var (slot, channel, source) in _slots)
             {
-                int rgb = profile.Rgb(channel);
+                int rgb = channel==Piece.Inner
+                    ? (Outfit.Index(profile,"inner",original)==0 ? -1 : OutfitSet.Rgb(profile,OutfitSet.Active(profile),"inner"))
+                    : profile.Rgb((ToneChannel)channel);
                 materials[slot] = original || rgb < 0 ? source : Colorize(channel, rgb);
             }
             _renderer.sharedMaterials = materials;
@@ -154,7 +194,7 @@ namespace CharacterStudio
                 _band.AddComponent<MeshRenderer>();
             }
             int accent = profile.Rgb(ToneChannel.Accessory);
-            _band.GetComponent<MeshRenderer>().sharedMaterial = Colorize(ToneChannel.Accessory, accent < 0 ? 0xC49558 : accent);
+            _band.GetComponent<MeshRenderer>().sharedMaterial = Colorize(Piece.Accessory, accent < 0 ? 0xC49558 : accent);
             _band.transform.localScale = new Vector3(.041f, width == 1 ? .009f : .023f, .041f);
             PlaceBand();
         }

@@ -22,7 +22,7 @@ namespace CharacterStudio
     {
         [Header("Optional Human 3.0 wardrobe")]
         public StyleItem[] wardrobe = Array.Empty<StyleItem>();
-        private static readonly string[] Slots = { "hairStyle", "beard", "top", "bottom", "shoes" };
+        private static readonly string[] Slots = { "hairStyle", "beard", "top", "bottom", "shoes", "inner" };
         private readonly Dictionary<(int index, int key), StudioAvatar> _looks = new();
         private StudioAvatar[] _bases = null!;
         private readonly HashSet<StudioAvatar> _acceptedModels = new();
@@ -47,15 +47,26 @@ namespace CharacterStudio
 
         private static string TargetSlot(string slot) => slot switch
         {
-            "hairStyle" => "Hair", "beard" => "Beard", "top" => "Chest", "bottom" => "Legs", _ => "Feet"
+            "hairStyle" => "Hair", "beard" => "Beard", "top" => "Chest", "bottom" => "Legs",
+            "inner" => "TopUnderlayer", _ => "Feet"
         };
 
         private bool Available(int index, FaceProfile candidate)
         {
             foreach (string slot in Slots)
             {
-                int n = Outfit.Index(candidate, slot);
-                if (n != 0 && Catalog(index, slot, n) == null) return false;
+                if (slot=="hairStyle" || slot=="beard")
+                {
+                    int n=Outfit.Index(candidate,slot);
+                    if (n!=0 && Catalog(index,slot,n)==null) return false;
+                    continue;
+                }
+                // Проверяем и скрытые наряды до применения файла.
+                for (int set=0; set<OutfitSet.Count; set++)
+                {
+                    int n=OutfitSet.Item(candidate,set,slot);
+                    if (n!=0 && Catalog(index,slot,n)==null) return false;
+                }
             }
             return true;
         }

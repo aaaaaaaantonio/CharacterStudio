@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs"
+Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/OutfitSet.cs"
 $a=[CharacterStudio.FaceDraft]::new(0.45)
 $b=[CharacterStudio.FaceDraft]::new(0.7)
 $a.Value=2

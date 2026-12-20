@@ -70,7 +70,8 @@ namespace CharacterStudio
         private bool ColorKey(CharacterEditor editor, Event e)
         {
             bool layer = MarksOpen(editor) && _layerPage == 2;
-            if (_field < 0 || (!layer && editor.Group != PortraitFraming.Colors) || editor.Comparing)
+            bool inner=EditingInner(editor);
+            if (_field < 0 || (!layer && !inner && editor.Group != PortraitFraming.Colors) || editor.Comparing)
             { _field = -1; return false; }
             if (e.type == EventType.KeyUp) return true;
             if (e.keyCode == KeyCode.Escape) { _escapeHeld = true; _field = -1; }
@@ -80,10 +81,10 @@ namespace CharacterStudio
                 if ((!hex || _digits.Length == 6) && int.TryParse(_digits,
                     hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out int n))
                 {
-                    int rgb = layer ? SkinLayers.Read(editor.Face,LayerIndex(editor.Face)).Rgb :
+                    int rgb = inner ? InnerColor(editor.Face) : layer ? SkinLayers.Read(editor.Face,LayerIndex(editor.Face)).Rgb :
                         PortraitPalette.Pack(editor.Avatar.Palette.Display(editor.Face,_target,false));
                     editor.Face.BeginEdit();
-                    WriteColor(editor.Face,hex ? n : WithByte(rgb,_field,Mathf.Clamp(n,0,255)),layer ? _layerId : -1);
+                    WriteColor(editor.Face,hex ? n : WithByte(rgb,_field,Mathf.Clamp(n,0,255)),inner ? -2 : layer ? _layerId : -1);
                     editor.Face.EndEdit();
                     _field = -1;
                 }
@@ -106,6 +107,7 @@ namespace CharacterStudio
 
         private void WriteColor(FaceProfile face, int rgb, int layer)
         {
+            if (layer==-2) { OutfitSet.WriteInner(face,rgb); return; }
             if (layer < 0) { face.SetRgb(_target,rgb); return; }
             var k = SkinLayers.For(layer);
             face.Control(k.Red).Value = (rgb >> 16) / 255f;
@@ -183,10 +185,11 @@ namespace CharacterStudio
             Fill(new Rect(x, y + 347, 82, 34), color, 7);
             if (Button(new Rect(x + 90, y + 347, 129, 34), "#" + (_field == 3 ? _digits + "|" : rgb.ToString("X6")),
                 _field == 3 ? Gold : Stone, Ink)) { _field = 3; _digits = ""; }
-            string reset = layer < 0 && _target == ToneChannel.RightEye ? "Связать" : "Сброс";
+            string reset = layer == -1 && _target == ToneChannel.RightEye ? "Связать" : "Сброс";
             if (Button(new Rect(x + 227, y + 347, 111, 34), reset, Stone, Ink))
             {
-                if (layer < 0) face.SetTone(_target,0);
+                if (layer == -2) OutfitSet.SetInnerRgb(face,-1);
+                else if (layer < 0) face.SetTone(_target,0);
                 else
                 {
                     face.BeginEdit();

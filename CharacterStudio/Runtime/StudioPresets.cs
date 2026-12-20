@@ -66,6 +66,8 @@ namespace CharacterStudio
                 }
                 else d.Value = field.Value*.01f;
             }
+            if ((section == PresetSection.Clothes || section == PresetSection.Look) && !pins.Locked(15) && profile.Has("top"))
+                OutfitSet.ClearIncompatible(profile,Outfit.Index(profile,"top"));
             if (section == PresetSection.Marks && !pins.Locked(11)) SkinLayers.UseLegacyPreset(profile);
             if (pins.Locked(8)) return;
             foreach (var tone in preset.Colors)

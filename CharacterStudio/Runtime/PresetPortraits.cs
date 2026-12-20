@@ -12,12 +12,16 @@ namespace CharacterStudio
         private int _photoKey = -1, _photoIndex = -1, _sheetVersion, _drawnVersion = -1;
         private int _sheetIndex = -1, _sheetPins, _sheetRevision;
         internal bool CardsReady => _drawnVersion == _sheetVersion;
-        private bool _photographing;
+        private bool _photographing, _outfitSheet;
+        private bool OnOutfits => ClothesOpen && StyleTab==0 && !HidePanel;
+        private bool ShowCards => OptionsOpen || OnOutfits;
         private Camera? _photoCamera;
         private Light? _photoKeyLight, _photoFill;
 
         public Texture2D? PresetThumb(int cell) =>
-            _sheetIndex == Index && (uint)cell < PageSize ? _cards[cell] : null;
+            _sheetIndex == Index && OnOutfits == _outfitSheet &&
+            (_outfitSheet ? _sheetRevision == Face.Revision && (uint)cell < OutfitSet.Count : (uint)cell < PageSize)
+                ? _cards[cell] : null;
 
         private void ClearCards()
         {
@@ -39,7 +43,7 @@ namespace CharacterStudio
 
         private void UpdateCards()
         {
-            if (!Editing || !OptionsOpen || Conversation != null)
+            if (!Editing || !ShowCards || Conversation != null)
             {
                 if (_sheetIndex >= 0)
                 {
@@ -50,9 +54,10 @@ namespace CharacterStudio
                 }
                 return;
             }
-            if (_sheetIndex != Index)
+            if (_sheetIndex != Index || _outfitSheet != OnOutfits)
             {
-                if (Section == PresetSection.Beard && !Face.Has("beard")) BrowsePresets(PresetSection.Cut);
+                _outfitSheet = OnOutfits;
+                if (!_outfitSheet && Section == PresetSection.Beard && !Face.Has("beard")) BrowsePresets(PresetSection.Cut);
                 _sheetIndex = Index;
                 ResetPresetChoice();
                 ClearCards();
@@ -62,7 +67,7 @@ namespace CharacterStudio
             if (_sheetRevision != Face.Revision)
             {
                 _sheetRevision = Face.Revision;
-                if (SelectedPreset < 0) ClearCards();
+                if (_outfitSheet || SelectedPreset < 0) ClearCards();
             }
             if (_sheetPins != Variation.Mask)
             {
@@ -70,7 +75,7 @@ namespace CharacterStudio
                 _chosen = -1;
                 ClearCards();
             }
-            if (!_photographing && !_pinSheet && !Fitting && !Comparing && _sheetVersion != _drawnVersion)
+            if (!_photographing && (_outfitSheet || !_pinSheet) && !Fitting && !Comparing && _sheetVersion != _drawnVersion)
                 StartCoroutine(Photograph(_sheetVersion));
         }
 
@@ -78,7 +83,8 @@ namespace CharacterStudio
         {
             _photographing = true;
             int actor = Index;
-            bool Current() => version == _sheetVersion && Editing && OptionsOpen && actor == Index &&
+            bool outfits=_outfitSheet;
+            bool Current() => version == _sheetVersion && Editing && ShowCards && OnOutfits == outfits && actor == Index &&
                 Conversation == null && Variation.Mask == _sheetPins;
             try
             {
@@ -87,15 +93,20 @@ namespace CharacterStudio
                 yield return null;
                 if (!Current()) yield break;
                 var basis = StudioLook.Capture(Face,ModelId,"Preview");
-                int first = PresetPage * PageSize;
-                for (int cell = 0; cell < PageSize && first+cell < StudioPresets.Count(Section); cell++)
+                int first = outfits ? 0 : PresetPage * PageSize;
+                int count = outfits ? OutfitSet.Count : StudioPresets.Count(Section);
+                for (int cell = 0; cell < PageSize && first+cell < count; cell++)
                 {
                     while (Current() && Fitting) yield return null;
                     if (!Current()) yield break;
                     int index = first+cell;
                     var draft = Avatar.Profile(options[actor]);
-                    if (!basis.Apply(draft,ModelId) || !CanPickPreset(index)) continue;
-                    if (!StudioPresets.Apply(draft,Variation,Section,index)) continue;
+                    if (!basis.Apply(draft,ModelId)) continue;
+                    if (outfits)
+                    {
+                        if (!OutfitSet.Select(draft,index) || !Available(actor,draft)) continue;
+                    }
+                    else if (!CanPickPreset(index) || !StudioPresets.Apply(draft,Variation,Section,index)) continue;
                     int key = Outfit.Key(draft,false);
                     if (_mannequin == null || _photoIndex != actor || _photoKey != key)
                     {
@@ -110,7 +121,7 @@ namespace CharacterStudio
                         });
                     }
                     if (!Current()) yield break;
-                    if (_mannequin != null) _cards[cell] = PhotographCard(_mannequin,draft);
+                    if (_mannequin != null) _cards[cell] = PhotographCard(_mannequin,draft,outfits);
                     yield return null;
                 }
                 if (Current()) _drawnVersion = version;
@@ -122,7 +133,7 @@ namespace CharacterStudio
             }
         }
 
-        private Texture2D PhotographCard(StudioAvatar actor, FaceProfile draft)
+        private Texture2D PhotographCard(StudioAvatar actor, FaceProfile draft, bool outfits)
         {
             if (_photoCamera == null)
             {
@@ -146,15 +157,22 @@ namespace CharacterStudio
                 actor.Body.Restore();
                 var root = actor.Root;
                 root.SetPositionAndRotation(Stage + Vector3.down*120,Quaternion.Euler(0,145,0));
-                actor.Apply(options[Index],draft,false,Section == PresetSection.Ears);
+                actor.Apply(options[Index],draft,false,!outfits && Section == PresetSection.Ears);
                 actor.Rig.Restore();
-                bool figure = FigureSection;
+                bool figure = outfits || FigureSection;
                 if (figure)
-                    actor.Body.Apply(draft,false,Section == PresetSection.Motion ? StudioPose.Walk : StudioPose.Standing,.24f);
+                    actor.Body.Apply(draft,false,!outfits && Section == PresetSection.Motion ? StudioPose.Walk : StudioPose.Standing,.24f);
                 actor.Palette.AnimateHair(actor.Head,0,false,Vector3.zero);
                 Vector3 center = actor.Head.position + root.up*.041f;
                 float size = .15f, angle = 9;
-                switch (Section)
+                if (outfits)
+                {
+                    float stature = Mathf.Max(1.35f, actor.Head.position.y - root.position.y + .21f);
+                    center = root.position + root.up * (stature * .5f);
+                    size = (stature + .12f) * .5f;
+                    angle = 6;
+                }
+                else switch (Section)
                 {
                     case PresetSection.Look: size = .18f; break;
                     case PresetSection.Eyes: case PresetSection.Iris: case PresetSection.Brows:

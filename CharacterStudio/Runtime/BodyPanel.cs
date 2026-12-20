@@ -109,7 +109,7 @@ namespace CharacterStudio
                         new Vector3(.037f,.45f,.037f));
             }
             var root = Avatar.Root;
-            float offset = Face.Has("beard") ? .132f : .104f;
+            float offset = Avatar.Body.SeatDepth;
             Vector3 seat = Avatar.Hips.position - Vector3.up * offset + root.forward * .022f;
             _seat.transform.SetPositionAndRotation(seat, root.rotation);
             _seat.transform.localScale = new Vector3(1, Mathf.Max(.1f, (seat.y - Stage.y) / .465f), 1);
@@ -172,8 +172,11 @@ namespace CharacterStudio
             }
         }
 
-        private static readonly string[] PieceNames = { "Верх", "Низ", "Обувь", "Запястье" };
-        private static readonly string[] PieceIds = { "top", "bottom", "shoes", "wrist" };
+        private static readonly string[] PieceNames = { "Верх", "Низ", "Обувь", "Браслет", "Слой" };
+        private static Rect PieceRect(float x, float y, int i) =>
+            new Rect(x + (i == 4 ? 279 : i * 65), y, i == 3 ? 78 : 59, 34);
+
+        private static readonly string[] PieceIds = { "top", "bottom", "shoes", "wrist", "inner" };
         private static readonly string[] Bands = { "Без браслета", "Узкий", "Широкий" };
 
         private static readonly string[] Zones = { "Все", "Чёлка", "Бока", "Затылок" };
@@ -290,6 +293,7 @@ namespace CharacterStudio
                 bool on = v.StyleTab == i;
                 if (Button(new Rect(x + 115*i, y+96,108,35), Filters[i], on ? Pine : Stone, on ? Paper : Ink))
                 {
+                    StopWardrobeInput();
                     v.StyleTab = i;
                     v.HairToolsOpen = false;
                     v.Zoom = 1;
@@ -331,48 +335,47 @@ namespace CharacterStudio
                     v.HairPhysics ? Gold : Stone, Ink)) v.HairPhysics = !v.HairPhysics;
                 GUI.enabled = interactive;
             }
+            else if (v.StyleTab==0)
+            {
+                OutfitGallery(v,x,y);
+                if (_transferring) return;
+            }
             else
             {
-                PoseButtons(v, x, y+141);
-                if (v.StyleTab == 0)
+                if (EditingInner(v))
                 {
-                    Text(new Rect(x, y+202,338,25), "ВЫБРАТЬ КОМПЛЕКТ", _small, Pine);
-                    for (int i = 0; i < Occasions.Length; i++)
-                    {
-                        bool enabled = GUI.enabled;
-                        GUI.enabled = enabled && v.CanWear(i);
-                        if (Button(new Rect(x, y+239+i*50,338,42), Occasions[i], Stone, GUI.enabled ? Ink : Muted))
-                            Outfit.Set(face, i);
-                        GUI.enabled = enabled;
-                    }
-                    Text(new Rect(x, y+401,338,26), "Предметы можно заменить по одному", _hint, Muted);
+                    if (Button(new Rect(x,y+143,338,34),"К предметам",Stone,Ink)) _innerPalette=false;
+                    ColorPicker(face,x,y,PortraitPalette.Unpack(InnerColor(face)),-2);
+                    return;
                 }
+                _innerPalette=false;
+                PoseButtons(v, x, y+141);
+                for (int i=0; i<PieceNames.Length; ++i)
+                    if (Button(PieceRect(x, y+190, i), PieceNames[i], _part == i ? Pine : Stone,
+                        _part == i ? Paper : Ink)) _part = i;
+                string id = PieceIds[_part];
+                if (id=="inner" && (v.Item("inner",1)==null || Outfit.Index(face,"top")!=2))
+                    Text(new Rect(x,y+242,338,60),v.Item("inner",1)==null ?
+                        "Для этой основы нет второго топа" : "Выберите открытое худи во вкладке «Верх»",_hint,Muted);
+                else if (id == "wrist" && Outfit.Index(face,"top") >= 2)
+                    Text(new Rect(x,y+248,338,46), "Длинные рукава закрывают запястье", _hint, Muted);
                 else
                 {
-                    for (int i = 0; i < 4; i++)
-                        if (Button(new Rect(x+i*86,y+190,80,34), PieceNames[i], _part == i ? Pine : Stone,
-                            _part == i ? Paper : Ink)) _part = i;
-                    string id = PieceIds[_part];
-                    if (id == "wrist" && Outfit.Index(face,"top") >= 2)
-                        Text(new Rect(x,y+248,338,46), "Длинные рукава закрывают запястье", _hint, Muted);
-                    else
+                    Row(id, id=="inner" ? "ПОД ХУДИ" : "ПОДХОДИТ К ЭТОМУ ОБЛИКУ", id=="inner" ? 2 : _part < 2 ? 4 : 3, 244);
+                    if (Button(new Rect(x,y+343,164,37), "Копировать", Stone, Ink))
                     {
-                        Row(id, "ПОДХОДИТ К ЭТОМУ ОБЛИКУ", _part < 2 ? 4 : 3, 244);
-                        if (Button(new Rect(x,y+343,164,37), "Копировать", Stone, Ink))
-                        {
-                            _clipboard = v.Avatar.Profile(v.options[v.Index]);
-                            StudioLook.Capture(face, v.ModelId, "Copy").Apply(_clipboard,v.ModelId);
-                            _copiedModel = v.ModelId;
-                            _piece = id;
-                        }
-                        bool enabled = GUI.enabled;
-                        GUI.enabled = enabled && _clipboard != null && _piece == id && _copiedModel == v.ModelId;
-                        if (Button(new Rect(x+174,y+343,164,37), "Вставить с RGB", Stone, GUI.enabled ? Ink : Muted))
-                            Outfit.Transfer(_clipboard!,face,id);
-                        GUI.enabled = enabled;
+                        _clipboard = v.Avatar.Profile(v.options[v.Index]);
+                        StudioLook.Capture(face, v.ModelId, "Copy").Apply(_clipboard,v.ModelId);
+                        _copiedModel = v.ModelId;
+                        _piece = id;
                     }
-                    Text(new Rect(x,y+396,338,26), "Скопируйте вещь и смените комплект", _hint, Muted);
+                    bool enabled = GUI.enabled;
+                    GUI.enabled = enabled && _clipboard != null && _piece == id && _copiedModel == v.ModelId;
+                    if (Button(new Rect(x+174,y+343,164,37), "Вставить с RGB", Stone, GUI.enabled ? Ink : Muted))
+                        Outfit.Transfer(_clipboard!,face,id);
+                    GUI.enabled = enabled;
                 }
+                Text(new Rect(x,y+396,338,26), "Скопируйте вещь и смените комплект", _hint, Muted);
             }
             if (v.StyleTab == 2 && Button(new Rect(x,y+445,163,41),
                 v.HairToolsOpen ? "К причёскам" : "Пряди и ветер", Pine, Paper))
@@ -381,6 +384,12 @@ namespace CharacterStudio
                 _hairPage = 0;
                 _selected = v.HairToolsOpen ? LengthIds[_zone] : null;
                 _entry = null;
+            }
+            if (v.StyleTab==1 && PieceIds[_part]=="inner")
+            {
+                if (Outfit.Index(face,"inner")==1 && Button(new Rect(x,y+445,338,41),"Цвет топа",Pine,Paper))
+                    _innerPalette=true;
+                return;
             }
             var colorButton = v.StyleTab == 2 ? new Rect(x+173,y+445,165,41) : new Rect(x,y+445,338,41);
             if (Button(colorButton, v.StyleTab == 2 ? "Цвет волос" : "Цвет одежды", Pine, Paper))

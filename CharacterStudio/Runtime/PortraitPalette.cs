@@ -62,7 +62,7 @@ namespace CharacterStudio
         private readonly FabricDye? _dye;
         private readonly HashSet<Material> _headSkin = new();
         private readonly HairSurface _hair = new();
-        private int _wrist;
+        private int _wrist, _innerRgb;
         private Texture2D? _pores;
 
         private Texture2D PoreMap()
@@ -244,7 +244,9 @@ namespace CharacterStudio
         {
             _hair.HideScalp(hideScalp);
             int wrist = Outfit.Index(profile, "wrist", original);
-            bool changed = !_ready || _wrist != wrist;
+            int liningRgb = original ? -1 : OutfitSet.Rgb(profile,OutfitSet.Active(profile),"inner");
+            bool changed = !_ready || _wrist != wrist || _innerRgb != liningRgb;
+            _innerRgb = liningRgb;
             _wrist = wrist;
             for (int i = 0; i < _colors.Length; i++)
             {

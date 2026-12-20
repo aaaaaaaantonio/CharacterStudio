@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/StudioLook.cs","$PSScriptRoot/../Runtime/SkinLayers.cs","$PSScriptRoot/../Runtime/StudioSettings.cs","$PSScriptRoot/../Runtime/FaceVariation.cs"
+Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/OutfitSet.cs","$PSScriptRoot/../Runtime/StudioLook.cs","$PSScriptRoot/../Runtime/SkinLayers.cs","$PSScriptRoot/../Runtime/StudioSettings.cs","$PSScriptRoot/../Runtime/FaceVariation.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach($id in 'mouthSize','lipsSize','headWidth','jawsSize','noseWidth','noseSize','eyeSize') { $dna[$id]=0.5 }
 $a=[CharacterStudio.FaceProfile]::new($dna)

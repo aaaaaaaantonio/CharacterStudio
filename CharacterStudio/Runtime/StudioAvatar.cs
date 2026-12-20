@@ -84,6 +84,9 @@ namespace CharacterStudio
             return result;
         }
 
+        // После установки позы возвращает расстояние от таза до опоры в метрах.
+        public float FitSeatedPose() => SeatedSupport.Fit(this, _bones);
+
         public void Show(bool visible)
         {
             if (Root.gameObject.activeSelf != visible) Root.gameObject.SetActive(visible);

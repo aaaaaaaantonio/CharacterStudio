@@ -86,11 +86,14 @@ namespace CharacterStudio
         private readonly List<Trait> _all = new();
         private readonly Dictionary<string, FaceDraft> _controls = new(StringComparer.Ordinal);
         public IReadOnlyList<Trait> All => _all;
-        public FaceDraft Control(string id) => _controls[id];
+        internal OutfitSet? Outfits { get; set; }
+        internal void RefreshView() => Revision++;
+        public FaceDraft Control(string id) => Outfits?.Piece(id) ?? _controls[id];
         public bool Has(string id) => _controls.ContainsKey(id);
         public float Read(string id, bool original = false)
         {
-            if (!_controls.TryGetValue(id, out var control)) return 0;
+            var control = Outfits?.Piece(id);
+            if (control==null && !_controls.TryGetValue(id,out control)) return 0;
             return original ? control.Original : control.Value;
         }
 
@@ -208,7 +211,13 @@ namespace CharacterStudio
 
         public bool Undo() => Move(_past, _future);
         public bool Redo() => Move(_future, _past);
-        public int Tone(ToneChannel channel) => _tones[(int)channel];
+        internal int BaseTone(ToneChannel channel) => _tones[(int)channel];
+        internal void SetBaseTone(ToneChannel channel, int tone) => _tones[(int)channel] = tone;
+        public int Tone(ToneChannel channel) => Outfits?.ActiveTone(channel) ?? BaseTone(channel);
+        private void WriteTone(ToneChannel channel, int tone)
+        {
+            if (Outfits?.SetTone(channel,tone) != true) SetBaseTone(channel,tone);
+        }
 
         // Старые файлы ссылались на семь именованных образцов. Пользовательский RGB хранится без потери точности.
         internal const int FirstRgb = ToneCount + 1;
@@ -221,7 +230,7 @@ namespace CharacterStudio
             bool transaction = _before == null;
             if (transaction) BeginEdit();
             if (channel == ToneChannel.Brows && Has("linkBrows")) Control("linkBrows").Value = 0;
-            _tones[(int)channel] = FirstRgb + color;
+            WriteTone(channel,FirstRgb+color);
             string? layer = channel == ToneChannel.Lips ? "lipPigment" : channel == ToneChannel.Blush ? "blush" :
                 channel == ToneChannel.Shadow ? "eyeShadow" : null;
             if (layer != null && Has(layer) && Read(layer) == 0) Control(layer).Value = .64f;
@@ -236,13 +245,18 @@ namespace CharacterStudio
             EndEdit();
             if (Tone(channel) == index) return;
             BeginEdit();
-            _tones[(int)channel] = index;
+            WriteTone(channel,index);
             EndEdit();
         }
 
-        internal void CopyTone(FaceProfile from, ToneChannel channel) => _tones[(int)channel] = from.Tone(channel);
-        internal void ClearTone(ToneChannel channel) => _tones[(int)channel] = 0;
-        internal void RestoreTones(int[] keys) => keys.CopyTo(_tones, 0);
+        internal void CopyTone(FaceProfile from, ToneChannel channel) => WriteTone(channel,from.Tone(channel));
+        internal void ClearTone(ToneChannel channel) => WriteTone(channel,0);
+        internal void RestoreTones(int[] keys) => keys.CopyTo(_tones,0);
+        internal void RestorePalette(int[] keys,IReadOnlyDictionary<string,float> values)
+        {
+            OutfitSet.ReadPalette(values,keys);
+            for (int i=0; i<keys.Length; i++) WriteTone((ToneChannel)i,keys[i]);
+        }
 
         internal void RestoreTones(int skin, int hair, int eyes)
         {
