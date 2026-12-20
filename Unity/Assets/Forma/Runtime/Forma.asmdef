@@ -1,0 +1,7 @@
+{
+    "name": "Forma",
+    "rootNamespace": "Forma",
+    "references": ["UMA_Core"],
+    "overrideReferences": true,
+    "precompiledReferences": []
+}

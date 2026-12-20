@@ -4,7 +4,7 @@
 
 ## Запуск в Unity
 
-1. Подготовьте [CharacterEditor](../../CharacterStudio/README.md) с двумя или более образами UMA Human 3.0. Скопируйте `CharacterStudio/Runtime` вместе с файлами `.meta`, чтобы Unity нашла тип `ConversationPreset`.
+1. Подготовьте [CharacterEditor](../../Forma/README.md) с двумя или более образами UMA Human 3.0. Скопируйте `Forma/Runtime` вместе с файлами `.meta`, чтобы Unity нашла тип `ConversationPreset`.
 2. Перенесите папку `Demos/Conversation` в `Assets`. Перетащите `OldCamera.asset` в поле `Conversation Preset` на компоненте редактора. Само присутствие папки не запускает демо.
 3. Нажмите Play и T. Пробел приостанавливает разговор, R начинает его заново, Esc возвращает к редактированию.
 4. Для просмотра без примера очистите `Conversation Preset` и `Lines` перед следующим запуском. Для отключения из кода во время просмотра вызовите `editor.SetConversation(null)`.

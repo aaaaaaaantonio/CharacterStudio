@@ -11,7 +11,7 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 89928071f8c4499e82c0530de9dbc960, type: 3}
   m_Name: OldCamera
-  m_EditorClassIdentifier: CharacterStudio::CharacterStudio.ConversationPreset
+  m_EditorClassIdentifier: Forma::Forma.ConversationPreset
   firstName: "Мира"
   secondName: "Лев"
   lines:

@@ -82,7 +82,7 @@ UMAProject/tmp/UMAContentMatrix-*/
 UMAProject/Assets/UMAProjectData/OverlayPainter/Recovery*/
 UMAProject/Assets/UMA/Plans/ActionRPG/
 
-# CharacterStudio. В рабочей папке также есть локальные сборки, сцены,
+# Forma. В рабочей папке также есть локальные сборки, сцены,
 # зависимости, материалы и документы. Новые файлы принимаем только отсюда.
 /*
 !/.gitignore
@@ -93,21 +93,21 @@ UMAProject/Assets/UMA/Plans/ActionRPG/
 /Unity/*
 !/Unity/Assets/
 /Unity/Assets/*
-!/Unity/Assets/CharacterStudio.meta
-!/Unity/Assets/CharacterStudio/
+!/Unity/Assets/Forma.meta
+!/Unity/Assets/Forma/
 !/Unity/Assets/Demos.meta
 !/Unity/Assets/Demos/
 
 # Исходники редактора, тесты, инструкции и метаданные Unity.
-/Unity/Assets/CharacterStudio/**
-!/Unity/Assets/CharacterStudio/**/
-!/Unity/Assets/CharacterStudio/**/*.cs
-!/Unity/Assets/CharacterStudio/**/*.asmdef
-!/Unity/Assets/CharacterStudio/**/*.shader
-!/Unity/Assets/CharacterStudio/**/*.hlsl
-!/Unity/Assets/CharacterStudio/**/*.ps1
-!/Unity/Assets/CharacterStudio/**/*.md
-!/Unity/Assets/CharacterStudio/**/*.meta
+/Unity/Assets/Forma/**
+!/Unity/Assets/Forma/**/
+!/Unity/Assets/Forma/**/*.cs
+!/Unity/Assets/Forma/**/*.asmdef
+!/Unity/Assets/Forma/**/*.shader
+!/Unity/Assets/Forma/**/*.hlsl
+!/Unity/Assets/Forma/**/*.ps1
+!/Unity/Assets/Forma/**/*.md
+!/Unity/Assets/Forma/**/*.meta
 
 # Демо разговора без записей голосов и сцены комнаты.
 /Unity/Assets/Demos/*
