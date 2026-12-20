@@ -107,7 +107,8 @@ namespace CharacterStudio
             bool confirm = key == KeyCode.Return || key == KeyCode.KeypadEnter;
             if (_entry == null && !confirm && key != KeyCode.LeftArrow && key != KeyCode.RightArrow &&
                 key != KeyCode.UpArrow && key != KeyCode.DownArrow) return false;
-            if (viewer.HairView)
+            if (viewer.HairView && _hairPage == 1 && !viewer.Avatar.CanCurl) return false;
+            if (viewer.HairView && _hairPage == 0)
             {
                 if (_entry == null && (key == KeyCode.UpArrow || key == KeyCode.DownArrow))
                     _zone = Mathf.Clamp(_zone + (key == KeyCode.UpArrow ? -1 : 1), 0, Zones.Length-1);
@@ -116,7 +117,13 @@ namespace CharacterStudio
             FaceProfile.Trait? active = null, previous = null, next = null, first = null;
             foreach (var t in viewer.Face.All)
             {
-                if (viewer.HairView ? t.Id != LengthIds[_zone] : t.Group != viewer.ActiveGroup) continue;
+                bool visible = viewer.HairView ? _hairPage switch
+                {
+                    1 => t.Extension == "waves",
+                    2 => t.Group == StudioSettings.HairDye,
+                    _ => t.Id == LengthIds[_zone]
+                } : t.Group == viewer.ActiveGroup;
+                if (!visible) continue;
                 if (viewer.DetailsOpen && viewer.DetailGroup == StudioSettings.Iris && !VisibleEyeField(t)) continue;
                 first ??= t;
                 if (active != null) { next = t; break; }

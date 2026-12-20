@@ -217,6 +217,7 @@ namespace CharacterStudio
             if ((uint)channel >= _tones.Length) throw new ArgumentOutOfRangeException(nameof(channel));
             bool transaction = _before == null;
             if (transaction) BeginEdit();
+            if (channel == ToneChannel.Brows && Has("linkBrows")) Control("linkBrows").Value = 0;
             _tones[(int)channel] = FirstRgb + color;
             string? layer = channel == ToneChannel.Lips ? "lipPigment" : channel == ToneChannel.Blush ? "blush" :
                 channel == ToneChannel.Shadow ? "eyeShadow" : null;

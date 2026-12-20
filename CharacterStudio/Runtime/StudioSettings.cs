@@ -25,7 +25,34 @@ namespace CharacterStudio
             profile.EndEdit();
         }
 
-        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22, Rest = 23;
+        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22, Rest = 23,
+            HairDye = 24, HairLinks = 25;
+
+        private static readonly string[] DyeFields = { "roots", "tips", "hairShine", "rootEnd", "tipStart" };
+
+        public static bool CopyHairDye(FaceProfile source, FaceProfile target)
+        {
+            foreach (string key in DyeFields) if (!source.Has(key) || !target.Has(key)) return false;
+            target.EndEdit();
+            target.BeginEdit();
+            foreach (string key in DyeFields) target.Control(key).Value = source.Read(key);
+            target.CopyTone(source, ToneChannel.Roots);
+            target.CopyTone(source, ToneChannel.Hair);
+            target.CopyTone(source, ToneChannel.Tips);
+            target.EndEdit();
+            return true;
+        }
+
+        public static void SetCurl(FaceProfile profile, float strength, float cycles)
+        {
+            if (!(strength >= 0 && strength <= 1 && cycles >= 0 && cycles <= 1) ||
+                !profile.Has("curlStrength") || !profile.Has("curlCycles")) return;
+            profile.EndEdit();
+            profile.BeginEdit();
+            profile.Control("curlStrength").Value = strength;
+            profile.Control("curlCycles").Value = cycles;
+            profile.EndEdit();
+        }
 
         public static void SetRest(FaceProfile profile, float brow, float eyes, float corners)
         {
@@ -75,6 +102,12 @@ namespace CharacterStudio
             Define(Haircut, "frontLength", "Длина спереди");
             Define(Haircut, "sideLength", "Длина по бокам");
             Define(Haircut, "backLength", "Длина сзади");
+            profile.Define(Haircut, "curlStrength", "Сила завитка", 0, extension: "waves");
+            profile.Define(Haircut, "curlCycles", "Частота", .5f, extension: "waves");
+            profile.Define(HairDye, "rootEnd", "Длина зоны корней", .5f, extension: "hairDye");
+            profile.Define(HairDye, "tipStart", "Начало цвета кончиков", .5f, extension: "hairDye");
+            profile.Define(HairLinks, "linkBeard", "Цвет бороды", 0, steps: 1, extension: "hairLinks");
+            profile.Define(HairLinks, "linkBrows", "Цвет бровей", 0, steps: 1, extension: "hairLinks");
             Define(Hair, "roots", "Затемнение корней");
             Define(Hair, "tips", "Светлота кончиков");
             Define(Hair, "hairShine", "Блеск волос");

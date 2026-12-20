@@ -27,6 +27,7 @@ namespace CharacterStudio
         internal float Pitch { get; private set; } = 1;
         public SkinnedMeshRenderer Skin { get; }
         public Transform Head { get; }
+        public bool CanCurl => Palette.CanCurl;
         public Transform Hips { get; }
         public FaceRig Rig => _rig;
         internal BodyPose Body { get; }

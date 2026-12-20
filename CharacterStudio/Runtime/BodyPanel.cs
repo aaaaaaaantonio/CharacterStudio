@@ -180,13 +180,80 @@ namespace CharacterStudio
         private static readonly string[] LengthIds = { "hairLength", "frontLength", "sideLength", "backLength" };
         private int _zone;
 
+        private static readonly string[] HairPages = { "Длина", "Завивка", "Окраска" };
+        private static readonly string[] Waves = { "Прямые", "Волна", "Локоны" };
+        private int _hairPage;
+
         private void HairTools(CharacterEditor v, float x, float y)
         {
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && !v.Comparing && !v.Fitting;
+            for (int i = 0; i < HairPages.Length; i++)
+            {
+                if (!Button(new Rect(x+115*i,y+144,108,32), HairPages[i], i == _hairPage ? Pine : Stone,
+                    i == _hairPage ? Paper : Ink)) continue;
+                v.Face.EndEdit();
+                _hairPage = i;
+                _selected = _entry = null;
+            }
+
+            var face = v.Face;
+            void Bar(string key, int top)
+            {
+                foreach (var t in face.All)
+                    if (t.Id == key) { Slider(face,t,x,y+top,v.Comparing); return; }
+            }
+            if (_hairPage == 1)
+            {
+                bool supported = v.Avatar.CanCurl;
+                GUI.enabled &= supported;
+                for (int i=0; i<3; i++)
+                {
+                    float strength = i == 0 ? 0 : i == 1 ? .57f : .91f;
+                    float frequency = i == 0 ? .5f : i == 1 ? .18f : .83f;
+                    bool on = supported && face.Read("curlStrength") == strength &&
+                        (i == 0 || face.Read("curlCycles") == frequency);
+                    if (Button(new Rect(x+115*i,y+188,108,32), Waves[i], on ? Gold : Stone, Ink))
+                        StudioSettings.SetCurl(face,strength,frequency);
+                }
+                if (supported)
+                {
+                    Bar("curlStrength",234);
+                    Bar("curlCycles",296);
+                    Text(new Rect(x,y+352,338,34), "Короткие пряди сохраняют форму", _hint, Muted);
+                }
+                else
+                {
+                    GUI.enabled = enabled;
+                    Text(new Rect(x,y+248,338,34), "У этой стрижки слишком короткие пряди", _hint, Ink);
+                    Text(new Rect(x,y+287,338,34), "Выберите более длинную причёску", _hint, Pine);
+                }
+            }
+            else if (_hairPage == 2)
+            {
+                Bar("rootEnd",190);
+                Bar("tipStart",250);
+                Text(new Rect(x,y+305,338,24), "ПОВТОРЯТЬ ЦВЕТ ВОЛОС", _small, Pine);
+                void Link(string id, string label, int left)
+                {
+                    bool linked = face.Read(id) > .5f;
+                    if (!Button(new Rect(x+left,y+334,162,36), label + (linked ? "  вкл" : "  выкл"), linked ? Gold : Stone, Ink)) return;
+                    face.BeginEdit();
+                    face.Control(id).Value = linked ? 0 : 1;
+                    face.EndEdit();
+                }
+                Link("linkBrows","Брови",0);
+                if (face.Has("beard")) Link("linkBeard","Борода",174);
+            }
+            else HairLength(v,x,y);
+            GUI.enabled = enabled;
+        }
+
+        private void HairLength(CharacterEditor v, float x, float y)
+        {
             for (int i = 0; i < Zones.Length; i++)
             {
-                if (Button(new Rect(x+86*i,y+150,80,34), Zones[i], _zone == i ? Gold : Stone, Ink))
+                if (Button(new Rect(x+86*i,y+187,80,30), Zones[i], _zone == i ? Gold : Stone, Ink))
                 {
                     _zone = i;
                     _entry = null;
@@ -194,7 +261,7 @@ namespace CharacterStudio
                 }
             }
             foreach (var t in v.Face.All)
-                if (t.Id == LengthIds[_zone]) Slider(v.Face, t, x, y+198, v.Comparing);
+                if (t.Id == LengthIds[_zone]) Slider(v.Face, t, x, y+225, v.Comparing);
 
             float WindSlider(string title, float top, float ratio)
             {
@@ -209,12 +276,11 @@ namespace CharacterStudio
             }
 
             GUI.enabled &= v.HairPhysics;
-            if (Button(new Rect(x+245,y+260,93,26), "Штиль", Stone, Ink)) v.WindStrength = 0;
-            v.WindStrength = WindSlider($"Ветер   {Mathf.RoundToInt(v.WindStrength*100)} %", y+261, v.WindStrength);
+            if (Button(new Rect(x+245,y+280,93,26), "Штиль", Stone, Ink)) v.WindStrength = 0;
+            v.WindStrength = WindSlider($"Ветер   {Mathf.RoundToInt(v.WindStrength*100)} %", y+281, v.WindStrength);
             float a = v.WindDirection;
             string to = Mathf.Abs(a) < 45 ? "вперёд" : Mathf.Abs(a) > 135 ? "назад" : a > 0 ? "вправо" : "влево";
-            v.WindDirection = Mathf.Lerp(-180,180,WindSlider($"Куда дует   {to}   {a:+0;-0;0}°", y+323, (a+180)/360));
-            GUI.enabled = enabled;
+            v.WindDirection = Mathf.Lerp(-180,180,WindSlider($"Куда дует   {to}   {a:+0;-0;0}°", y+335, (a+180)/360));
         }
 
         private void Clothes(CharacterEditor v, float x, float y)
@@ -309,9 +375,10 @@ namespace CharacterStudio
                 }
             }
             if (v.StyleTab == 2 && Button(new Rect(x,y+445,163,41),
-                v.HairToolsOpen ? "К причёскам" : "Длина и ветер", Pine, Paper))
+                v.HairToolsOpen ? "К причёскам" : "Пряди и ветер", Pine, Paper))
             {
                 v.HairToolsOpen = !v.HairToolsOpen;
+                _hairPage = 0;
                 _selected = v.HairToolsOpen ? LengthIds[_zone] : null;
                 _entry = null;
             }
@@ -324,7 +391,9 @@ namespace CharacterStudio
                 _target = Targets[_family][v.StyleTab == 1 ? _part : 0];
                 v.FabricColor = _family == 3;
             }
-            Text(new Rect(x,y+496,338,35), v.WardrobeNotice, _hint, Muted);
+            string notice = v.WardrobeNotice;
+            if (notice.Length == 0 && v.HairView && _hairPage == 2) notice = "L   ·   Взять окраску из образа";
+            Text(new Rect(x,y+496,338,35), notice, _hint, Muted);
         }
     }
 }

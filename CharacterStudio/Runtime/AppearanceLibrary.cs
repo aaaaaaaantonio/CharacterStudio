@@ -72,6 +72,23 @@ namespace CharacterStudio
             return true;
         }
 
+        public bool RestoreHairDye(StudioLook? item)
+        {
+            if (item == null || !Editing || Comparing || Fitting || Conversation != null || Capturing) return false;
+            int index = Array.IndexOf(_modelIds, item.model);
+            if (index >= 0)
+            {
+                var source = _bases[index].Profile(options[index]);
+                if (item.Apply(source, item.model) && StudioSettings.CopyHairDye(source, Face))
+                {
+                    LibraryMessage = "Окраска волос перенесена";
+                    return true;
+                }
+            }
+            LibraryMessage = "Не удалось прочитать окраску";
+            return false;
+        }
+
         public bool RestoreLook(StudioLook? item, int group = -1)
         {
             if (item == null || !Editing || Conversation != null) return false;

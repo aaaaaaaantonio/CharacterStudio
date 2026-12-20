@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace CharacterStudio
 {
@@ -17,6 +18,39 @@ namespace CharacterStudio
             Width = width;
             uint h = unchecked(((uint)id + 1) * 2654435761u);
             Seed = (h >> 8) * (1f / 16777216);
+        }
+
+        // Первые 12% карты образуют неподвижный корень. Фаза общая для обеих кромок.
+        public static float Curl(float along, float strength, float cycles, float seed)
+        {
+            if (along <= .12f || strength <= 0 || cycles <= 0 || !float.IsFinite(along + strength + cycles + seed)) return 0;
+            float t = (Math.Min(1,along) - .12f) / .88f;
+            float rise = Math.Min(1, t * 2.5f);
+            return Math.Min(1, strength) * rise * rise * (3 - 2*rise) * MathF.Sin(2*MathF.PI*(t*cycles + seed));
+        }
+
+        // Индекс — номер связной части, одинаковый для всех вершин пряди.
+        public static float[] CycleLimits(StrandLayout[] layout)
+        {
+            var rows = new Dictionary<int, List<float>>();
+            foreach (var point in layout)
+            {
+                if (point.Width <= 0) continue;
+                if (!rows.TryGetValue(point.Island, out var strand))
+                    rows.Add(point.Island, strand = new List<float>());
+                strand.Add(point.Along);
+            }
+            var limits = new float[layout.Length];
+            foreach (var pair in rows)
+            {
+                pair.Value.Sort();
+                int count = 0;
+                float prior = -1;
+                foreach (float t in pair.Value)
+                    if (t - prior >= .035f) { prior = t; count++; }
+                if (count >= 10) limits[pair.Key] = Math.Min(2.5f,(count-1)*.125f);
+            }
+            return limits;
         }
 
         public static StrandLayout[] Build(float[] uv, int[] triangles)

@@ -122,7 +122,9 @@ namespace CharacterStudio
             GUI.enabled = enabled;
             Text(new Rect(x, y + 579, 338, 32), editor.LibraryMessage.Length > 0 ? editor.LibraryMessage :
                 shelf.Notice.Length > 0 ? shelf.Notice : "Файлы хранятся рядом с редактором", _hint, Pine);
-            Text(new Rect(x, y + 615, 338, 30), "Открытый образ попадает в черновик", _hint, Muted);
+            GUI.enabled = enabled && selected != null && !editor.Comparing && !editor.Fitting;
+            if (Button(new Rect(x, y + 615, 338, 34), "Взять только окраску волос", Stone, Ink)) editor.RestoreHairDye(selected);
+            GUI.enabled = enabled;
             if (Button(new Rect(x, y + 661, 338, 44), "Продолжить редактирование", Ink, Paper))
             {
                 editor.Comparing = false;

@@ -14,6 +14,8 @@ Shader "Hidden/CharacterStudio/Strands"
         [HideInInspector] _HairTravel("Translation", Vector) = (0,0,0,0)
         [HideInInspector] _HairTurn("Angular displacement", Vector) = (0,0,0,0)
         [HideInInspector] _HairWind("Wind", Vector) = (0,0,0,0)
+        [HideInInspector] _DyeRange("Root and tip transitions", Vector) = (0,0,0,0)
+        [HideInInspector] _WaveMap("Curl offsets", Float) = 0
         [HideInInspector] _HairLengths("Lengths", Vector) = (0,0,0,0)
         [HideInInspector] _HairContact("Body envelope", 2D) = "black" {}
         [HideInInspector] _ContactScale("Inverse span", Float) = 0
@@ -40,14 +42,14 @@ Shader "Hidden/CharacterStudio/Strands"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _HairPivot, _HairTravel, _HairTurn;
-                float4 _HairWind, _HairLengths;
+                float4 _HairWind, _HairLengths, _DyeRange;
                 float4x4 _HairBasis, _HairFrame;
-                float _Shaped, _ContactScale, _HideScalp;
+                float _Shaped, _ContactScale, _HideScalp, _WaveMap;
                 float4 _BaseColor, _RootColor, _Tip_Color;
                 float _SpecularMultiplier, _Smoothness, _Fringe, _Layout, _Facial;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; float4 groom : TEXCOORD5; float3 guide : TEXCOORD6; };
+            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; float4 groom : TEXCOORD5; float3 guide : TEXCOORD6; float3 wave : TEXCOORD7; };
             struct Output
             {
                 float4 position : SV_POSITION;
@@ -104,6 +106,8 @@ Shader "Hidden/CharacterStudio/Strands"
                 float3 wind = _HairWind.xyz * (.088 * gust * groom.x * (1+amount));
                 wind.y += length(wind)*(.22+.13*sin(phase*2+o.card.z));
                 sway = sway * min(1, .035 / max(.0001, length(sway))) + wind + extension;
+                // Изгиб задаётся в той же системе головы, что и рост, до контакта и тени.
+                if (_WaveMap > .5) sway += mul((float3x3)_HairBasis, v.wave) * (1 + .6*amount);
                 // Ограничиваем движение внутрь головы и шеи. Скольжение по касательной остаётся свободным.
                 float clearance = max(0, length(lever.xz) - lerp(.063, .113, smoothstep(-.075,.03,lever.y)));
                 sway -= min(0, dot(sway, radial) + clearance) * radial;
@@ -223,11 +227,16 @@ Shader "Hidden/CharacterStudio/Strands"
                 float coverage = saturate((alpha - .46)/max(fwidth(alpha),.31)+.5);
                 if (_Fringe > .5) clip(alpha-.035);
                 else clip(coverage-.025);
-                float3 base = lerp(_RootColor.rgb*.61,_BaseColor.rgb,smoothstep(.068,.48,along+.04*broad));
-                base = lerp(base,_Tip_Color.rgb,.88*smoothstep(.52,.98,along+.055*broad));
+                // Два плавных перехода. Окно кончиков всегда заканчивается на пряди.
+                float root = _DyeRange.x;
+                float tip = _DyeRange.y;
+                float rootFade = smoothstep(.068 + .12*root, .48 + .42*root, along + .04*broad);
+                float tipFade = smoothstep(.52 + .42*tip, .98 + min(0,.35*tip), along + .055*broad);
+                float3 base = lerp(_RootColor.rgb*.61,_BaseColor.rgb,rootFade);
+                base = lerp(base,_Tip_Color.rgb,.88*tipFade);
                 float variation = .81 + .33*seed + .17*broad + .25*fine + .16*wave;
                 float3 albedo = base * (.24+.77*map.r) * variation;
-                albedo = lerp(albedo, dot(albedo,float3(.21,.72,.07)).xxx, .089);
+                albedo = lerp(albedo, dot(albedo,float3(.21,.72,.07)).xxx, .089 * (1-_DyeRange.z));
                 float shift = .079*broad+.045*fine+.074*(seed-.5)+.1*(map.r-.68);
                 float3 lit = max(.08,SampleSH(n)) * .51 * albedo;
                 Light key = GetMainLight(TransformWorldToShadowCoord(i.world));

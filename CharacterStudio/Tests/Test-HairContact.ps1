@@ -31,4 +31,18 @@ if ((Read-Contact 1 64 122) -gt .01) {throw 'cloth repels distant roots'}
 $m.Clear()
 $m.Drape()
 if ((Read-Contact 1) -gt -.5) {throw 'ghost garment'}
+# Кончик на короткой длине проходит выше воротника. После удлинения он на уровне плеч.
+function Measure-Collar([single]$depth,[single]$length) {
+    $m.Clear()
+    Add-Collar $depth
+    $m.Drape()
+    $row=[int][Math]::Round(63.5+(.21-$length)*200)
+    return Read-Contact 0 64 $row
+}
+$short=Measure-Collar .13 .02
+$long=Measure-Collar .13 .21
+$shirt=Measure-Collar .065 .21
+$undo=Measure-Collar .13 .21
+if ($short -ge .08 -or [Math]::Abs($long-.13) -gt .001 -or [Math]::Abs($shirt-.065) -gt .001 -or $undo -ne $long) {throw 'length then change collar then undo'}
+'STUDIO_COLLAR_OK length jacket shirt undo'
 'STUDIO_HAIR_CONTACT_OK drape slope front back shoulders layers clipping clear'

@@ -221,4 +221,50 @@ if (!$current.Apply($target,'human',[CharacterStudio.StudioSettings]::Rest) -or
 $rest[0].fields=$rest[0].fields[0..1]
 if ($current.Apply($target,'human') -or !$target.CanRedo -or $target.Read('restCorners') -ne .5) {throw 'partial rest data'}
 'STUDIO_LOOK_REST_OK prior v4 partial restore undo'
+
+$target.Cancel()
+if (!$target.Has('curlStrength') -or !$target.Has('curlCycles') -or $target.Read('curlStrength') -ne 0) {throw 'neutral curl'}
+[CharacterStudio.StudioSettings]::SetCurl($target, .72, .89)
+$waves=[CharacterStudio.StudioLook]::Capture($target,'human','Waves')
+if (!$target.Undo() -or $target.CanUndo -or $target.Read('curlStrength') -ne 0 -or !$target.Redo()) {throw 'one curl'}
+if (!$eyeDoc.Apply($target,'human') -or $target.Read('curlStrength') -ne 0) {throw 'old curl default'}
+if (!$waves.Apply($target,'human')) {throw 'restore waves'}
+if ($target.Read('curlCycles') -ne [single]0.89 -or $target.Read('curlStrength') -ne [single]0.72) {throw "curl migration $($target.Read('curlCycles')) $($target.Read('curlStrength'))"}
+'STUDIO_LOOK_CURL_OK legacy and undo'
+
+$target.Cancel()
+if (!$target.Has('rootEnd') -or !$target.Has('tipStart') -or !$target.Has('linkBeard') -or !$target.Has('linkBrows')) {throw 'missing hair dye'}
+if ($target.Read('linkBeard') -ne 0 -or $target.Read('linkBrows') -ne 0) {throw 'unexpected initial link'}
+$target.SetRgb('Hair',0x0311AA)
+$target.SetRgb('Roots',0)
+$target.SetRgb('Tips',0xFFFFFF)
+$target.Control('rootEnd').Value=.21
+$target.Control('tipStart').Value=.93
+$target.Control('linkBeard').Value=1
+$target.Control('hairStyle').Value=.25
+$doc=[CharacterStudio.StudioLook]::Capture($target,'human','Dye')
+if ($doc.roots -cne '#000000' -or $doc.hair -cne '#0311AA' -or $doc.tips -cne '#FFFFFF') {throw 'changed RGB'}
+$target.Cancel()
+$receiver=[CharacterStudio.FaceProfile]::new($dna)
+[CharacterStudio.StudioSettings]::Attach($receiver)
+[CharacterStudio.Outfit]::Attach($receiver,$false)
+$receiver.Control('hairStyle').Value=.875
+$receiver.Control('curlStrength').Value=.6
+$receiver.SetRgb('Brows',0x351514)
+$receiver.Commit()
+if (!$doc.Apply($target,'human')) {throw 'read saved dye'}
+if (![CharacterStudio.StudioSettings]::CopyHairDye($target,$receiver) -or
+    $receiver.Rgb('Hair') -ne 0x0311AA -or $receiver.Rgb('Roots') -ne 0 -or $receiver.Rgb('Tips') -ne 0xFFFFFF -or
+    $receiver.Read('rootEnd') -ne [single]0.21 -or $receiver.Read('tipStart') -ne [single]0.93 -or
+    $receiver.Read('hairStyle') -ne .875 -or $receiver.Read('curlStrength') -ne [single]0.6 -or
+    $receiver.Read('linkBeard') -ne 0 -or $receiver.Rgb('Brows') -ne 0x351514) {throw 'selective hair dye'}
+if (!$receiver.Undo() -or $receiver.CanUndo -or $receiver.Rgb('Hair') -eq 0x0311AA) {throw 'one dye action'}
+if (!$doc.Apply($target,'human') -or $target.Read('linkBeard') -ne 1 -or $target.Read('hairStyle') -ne .25) {throw 'full hair load'}
+if (!$eyeDoc.Apply($target,'human') -or $target.Read('rootEnd') -ne .5 -or $target.Read('tipStart') -ne .5) {throw 'neutral transitions'}
+$receiver.Control('linkBrows').Value=1
+$receiver.Commit()
+$receiver.SetRgb('Brows',0xCEBA9E)
+if ($receiver.Read('linkBrows') -ne 0 -or !$receiver.Undo() -or $receiver.Read('linkBrows') -ne 1 -or
+    $receiver.Rgb('Brows') -ne 0x351514) {throw 'manual brow unlinks in one action'}
+'STUDIO_DYE_OK transitions links RGB lossless partial undo'
 'STUDIO_LOOK_OK fields ids partial invalid rollback local nose'

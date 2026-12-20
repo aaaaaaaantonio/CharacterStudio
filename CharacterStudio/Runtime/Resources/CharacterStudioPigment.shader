@@ -172,8 +172,10 @@ Shader "Hidden/CharacterStudio/Pigment"
                 float relief = (1-smoothstep(14,22,q.x))*smoothstep(lipBottom+.2,lipBottom+2,p.y);
                 c *= LipSurface(i,p, lips*depth*relief);
                 c *= lerp(1, .17 + 1.24 * _Lips.rgb, lips * _Lips.a * saturate(1 - _Age.z * (abs(p.y)*.083 - .28)));
-                c *= lerp(1,Hairline(p,i.rest.w),_Hairline.a);
-                return half4(lerp(1,c,depth) * (1 - smoothstep(48,80,i.rest.z) * .55 * i.rest.w * _Hairline.a),1);
+                // На короткой стрижке контактная тень должна исчезнуть до края лицевой сетки.
+                float hair = _Hairline.a * (1-smoothstep(119,147,p.y)) * (1-smoothstep(63,79,q.x));
+                c *= lerp(1,Hairline(p,i.rest.w),hair);
+                return half4(lerp(1,c,depth) * (1 - smoothstep(54,80,i.rest.z) * .43 * i.rest.w * hair),1);
             }
             ENDHLSL
         }

@@ -17,12 +17,15 @@ namespace CharacterStudio
         private readonly HairDynamics _motion = new();
         private Material? _lashes;
         private HairContacts? _contacts;
+        private HairGeometry.Waves? _waves;
+        public bool CanCurl => _waves?.Supported == true;
         private Vector4 _lengths;
         private bool _hidden;
 
         public void SetLength(FaceProfile profile, bool original)
         {
             if (!profile.Has("hairLength")) return;
+            if (profile.Has("curlStrength")) _waves?.Update(profile.Read("curlStrength",original),profile.Read("curlCycles",original));
             float Read(string id) => profile.Read(id, original) * 2 - 1;
             _lengths = new Vector4(Read("hairLength"), Read("frontLength"), Read("sideLength"), Read("backLength"));
         }
@@ -171,7 +174,8 @@ namespace CharacterStudio
                 mesh.SetUVs(4, coords);
                 if (shape)
                 {
-                    HairGeometry.Shape(skin, avatar.transform, head, islands);
+                    _waves = HairGeometry.Shape(skin, avatar.transform, head, islands);
+                    if (CanCurl) foreach (var m in _scalp) m.SetFloat("_WaveMap",1);
                     if (bones.TryGetValue("LeftArm", out var left) && bones.TryGetValue("RightArm", out var right))
                         _contacts = new HairContacts(skin, avatar.transform, left, right, body, dye!);
                 }
@@ -228,6 +232,7 @@ namespace CharacterStudio
             _owned.Clear();
             _brows.Clear();
             _scalp.Clear();
+            _waves = null;
             _contacts?.Release();
             _contacts = null;
         }

@@ -62,7 +62,52 @@ namespace CharacterStudio
             }
         }
 
-        public static void Shape(SkinnedMeshRenderer skin, Transform root, Transform head, StrandLayout[] layout)
+        // Смещение в координатах головы. Пересчёт нужен лишь при смене формы, а не при каждом кадре ветра.
+        public sealed class Waves
+        {
+            private readonly Mesh _mesh;
+            private readonly Vector3[] _delta;
+            private readonly Quaternion _toHead;
+            private readonly List<(int vertex, float along, float phase, float limit, float radius)> _points = new();
+            private float _strength, _frequency;
+            public bool Supported => _points.Count > 0;
+
+            public Waves(Mesh mesh, Quaternion toHead)
+            {
+                _mesh = mesh;
+                _toHead = toHead;
+                _delta = new Vector3[mesh.vertexCount];
+                _mesh.SetUVs(7, _delta);
+            }
+
+            public void Add(int i, StrandLayout card, float limit, float length, Vector3 center)
+            {
+                if (limit == 0 || card.Along <= .12f) return;
+                // Общая ось сохраняет ширину ленты. У виска радиус меньше, у хвоста — свободный.
+                float free = Mathf.Max(Mathf.InverseLerp(.112f, -.032f, center.y),
+                    Mathf.InverseLerp(.126f, .192f, -center.z));
+                float radius = Mathf.Min(.023f, length * .078f) * (.17f + .83f*free*free);
+                _points.Add((i, card.Along, card.Seed * .38f, limit, radius));
+            }
+
+            public void Update(float strength, float frequency)
+            {
+                if (!Supported || strength == _strength && (strength == 0 || _frequency == frequency)) return;
+                _strength = strength;
+                _frequency = frequency;
+                float cycles = Mathf.Lerp(.75f, 2.5f, frequency);
+                foreach (var p in _points)
+                {
+                    float turns = Mathf.Min(cycles, p.limit);
+                    float dx = StrandLayout.Curl(p.along, strength, turns, p.phase);
+                    float dz = StrandLayout.Curl(p.along, strength, turns, p.phase + .25f);
+                    _delta[p.vertex] = _toHead * new Vector3(dx, 0, dz * .82f) * p.radius;
+                }
+                _mesh.SetUVs(7, _delta);
+            }
+        }
+
+        public static Waves? Shape(SkinnedMeshRenderer skin, Transform root, Transform head, StrandLayout[] layout)
         {
             var mesh = skin.sharedMesh;
             var baked = new Mesh();
@@ -90,6 +135,8 @@ namespace CharacterStudio
             var weights = new Vector4[layout.Length];
             var guides = new Vector3[layout.Length];
             var toHead = Quaternion.Inverse(head.rotation) * root.rotation;
+            var waves = mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord7) ? null : new Waves(mesh,toHead);
+            var limits = StrandLayout.CycleLimits(layout);
             for (int i = 0; i < layout.Length; i++)
             {
                 var c = layout[i];
@@ -118,6 +165,8 @@ namespace CharacterStudio
                 weights[i] = new Vector4(HairMotion.Flex(t, strip.Length) * (.08f + .92f*free), line, strip.Zone, strip.Facing);
                 vertices[i] += crownFit.Fit(p);
                 if (t <= .12f) continue;
+                waves?.Add(i, c, limits[c.Island], strip.Length,
+                    Vector3.Lerp(strip.Root / strip.Roots, strip.Tip / strip.Tips, t));
                 float seed = c.Seed;
                 float phase = seed * 31.7f;
                 float length = Mathf.Min(.24f, strip.Length);
@@ -143,6 +192,7 @@ namespace CharacterStudio
             var bounds = skin.localBounds;
             bounds.Expand(.38f);
             skin.localBounds = bounds;
+            return waves;
         }
     }
 }

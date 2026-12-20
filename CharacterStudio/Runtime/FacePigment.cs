@@ -138,7 +138,8 @@ namespace CharacterStudio
             _material.SetColor("_Lips", Pigment(ToneChannel.Lips, Value("lipPigment")));
             _material.SetColor("_Blush", Pigment(ToneChannel.Blush, Value("blush")));
             _material.SetColor("_Shadow", Pigment(ToneChannel.Shadow, Value("eyeShadow")));
-            _material.SetColor("_Brows", Pigment(ToneChannel.Brows, !original && profile.Rgb(ToneChannel.Brows) >= 0 ? 1 : 0));
+            var brows = Value("linkBrows") > .5f ? ToneChannel.Hair : ToneChannel.Brows;
+            _material.SetColor("_Brows", Pigment(brows, !original && profile.Tone(brows) > 0 ? 1 : 0));
             _material.SetVector("_Marks", marks);
             _material.SetVector("_Decal", new Vector4(decal, 18 + Value("decalX") * 34,
                 12 + Value("decalY") * 31, 2 + Value("decalSize") * 8));
