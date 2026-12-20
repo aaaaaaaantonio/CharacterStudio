@@ -73,7 +73,7 @@ namespace CharacterStudio
             Section == PresetSection.Motion;
         internal bool OutfitView { get; set; }
         internal bool GalleryFigure => OptionsOpen && (FigureSection || Section == PresetSection.Look && OutfitView);
-        internal StudioPose ViewPose => !GalleryFigure ? Pose :
+        internal StudioPose ViewPose => ReviewFigure ? ReviewBody : !GalleryFigure ? Pose :
             Section == PresetSection.Motion ? StudioPose.Walk : StudioPose.Standing;
 
         private void ResetPresetChoice()

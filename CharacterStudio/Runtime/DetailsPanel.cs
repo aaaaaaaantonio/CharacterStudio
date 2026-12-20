@@ -11,6 +11,7 @@ namespace CharacterStudio
         private void SetPage(StudioPage page, bool visible)
         {
             if (!visible && Page != page) return;
+            if (CheckOpen && page!=StudioPage.Check) LeaveReview();
             if (page == StudioPage.Body || page == StudioPage.Clothes || FullFigure) Zoom = 1;
             if (page != StudioPage.Movement || !visible) EndPair();
             if (page != StudioPage.Movement || !visible) WalkPreview = false;

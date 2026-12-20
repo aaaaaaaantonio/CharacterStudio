@@ -14,7 +14,18 @@ namespace CharacterStudio
 
         private readonly HashSet<(Renderer, int)> _brows = new();
         private readonly List<Material> _scalp = new();
-        private readonly HairDynamics _motion = new();
+        private readonly HairDynamics _motion = new(), _reviewMotion = new();
+        public void ReviewStep(Transform head,float dt,Vector3 wind,bool reset)
+        {
+            if (_scalp.Count>0) _reviewMotion.Integrate(head,dt,!reset,wind);
+        }
+
+        public void ShowReview()
+        {
+            if (_scalp.Count==0) return;
+            _contacts?.Update(_scalp);
+            foreach (var m in _scalp) _reviewMotion.Apply(m,_lengths);
+        }
         private Material? _lashes;
         private HairContacts? _contacts;
         private HairGeometry.Waves? _waves;

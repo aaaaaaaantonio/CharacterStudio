@@ -153,11 +153,13 @@ namespace CharacterStudio
         internal void WithoutRest(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth) =>
             Pose(frame, smile, mood, mouth, _leftLid, _rightLid);
 
+        internal void SampleHead(FaceMotion frame) => _head.Turn(frame.Nod, frame.Turn, frame.Tilt);
+
         private void Pose(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth, float leftLid, float rightLid)
         {
             DisplayedExpression = mood;
             float weight = float.IsFinite(smile) ? Mathf.SmoothStep(0, 1, smile) : 0;
-            _head.Turn(frame.Nod, frame.Turn, frame.Tilt);
+            SampleHead(frame);
             // Смыкание губ на согласных важнее приоткрытого рта при удивлении.
             float opening = mouth.JawOpening(mood);
             float round = Mathf.Max(0, -mouth.Width);

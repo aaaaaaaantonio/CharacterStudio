@@ -61,13 +61,13 @@ namespace CharacterStudio
             _posed = false;
         }
 
-        public void Apply(FaceProfile face, bool original, StudioPose pose, float time)
+        public void Apply(FaceProfile face, bool original, StudioPose pose, float time, float? reviewCycle = null)
         {
             var root = _actor.Root;
             bool sit = pose == StudioPose.Seat, squat = pose == StudioPose.Squat;
             bool step = pose == StudioPose.Walk, reach = pose == StudioPose.Reach;
             float walk = face.Read("walk", original);
-            float cycle = time * (4.7f + 2.5f * walk);
+            float cycle = reviewCycle ?? time * (4.7f + 2.5f * walk);
             float lean = 10 * (face.Read("posture", original) - .5f) + (squat ? 26 : sit ? 5 : step ? walk * 5 : 0);
             float swing = Mathf.Sin(cycle) * (12 + 15 * walk);
             float stride = step ? swing : 0;

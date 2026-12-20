@@ -16,7 +16,7 @@ namespace CharacterStudio
             set => StyleTab = value ? 2 : 0;
         }
         internal bool FabricColor { get; set; }
-        internal bool FullFigure => GalleryFigure || MovementOpen && WalkPreview || BodyOpen || ClothesOpen && !StyleCloseup ||
+        internal bool FullFigure => ReviewFigure || GalleryFigure || MovementOpen && WalkPreview || BodyOpen || ClothesOpen && !StyleCloseup ||
             Page == StudioPage.Face && Group == PortraitFraming.Colors && FabricColor;
         private GameObject? _seat;
         private Material? _seatMaterial;
@@ -85,9 +85,9 @@ namespace CharacterStudio
             bool seated = full && ViewPose == StudioPose.Seat;
             if (_seat != null) _seat.SetActive(seated);
             if (!full) return;
-            if (!Comparing && !WalkPaused)
+            if (!CheckOpen && !Comparing && !WalkPaused)
                 _bodyTime += dt;
-            Avatar.Body.Apply(Variant ?? Face, Comparing && Variant == null, ViewPose, _bodyTime);
+            Avatar.Body.Apply(Variant ?? Face, Comparing && Variant == null, ViewPose, _bodyTime, CheckOpen ? ReviewCycle(PoseTime) : null);
             if (!seated) return;
             if (_seat == null)
             {
@@ -118,6 +118,8 @@ namespace CharacterStudio
         private void FrameBody(ref Vector3 target, ref float size)
         {
             float height = Mathf.Max(1.35f, Avatar.Head.position.y - Stage.y + .21f);
+            if (ReviewFigure)
+                height = ViewPose==StudioPose.Seat || ViewPose==StudioPose.Squat ? 1.65f : 2.03f;
             if (ViewPose == StudioPose.Reach) height += .34f;
             size = (height + .09f) / 1.4f / Zoom;
             target = Stage + Vector3.up * (height * .5f + .006f);

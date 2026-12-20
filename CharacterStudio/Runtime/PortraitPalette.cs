@@ -229,6 +229,9 @@ namespace CharacterStudio
 
         public bool CanCurl => _hair.CanCurl;
 
+        internal void ReviewHairStep(Transform head,float dt,Vector3 wind,bool reset) => _hair.ReviewStep(head,dt,wind,reset);
+        internal void ShowReviewHair() => _hair.ShowReview();
+
         public void AnimateHair(Transform head, float dt, bool enabled, Vector3 wind) => _hair.Animate(head, dt, enabled, wind);
 
         public bool Available(ToneChannel channel)

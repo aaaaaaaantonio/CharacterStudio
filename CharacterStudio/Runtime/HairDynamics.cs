@@ -24,11 +24,17 @@ namespace CharacterStudio
 
         public void Advance(Transform head, float dt, bool enabled, Vector3 wind)
         {
+            Integrate(head, dt, enabled && Time.frameCount == _lastFrame+1, wind);
+            _lastFrame = enabled ? Time.frameCount : -2;
+        }
+
+        public void Integrate(Transform head, float dt, bool continuous, Vector3 wind)
+        {
             var position = head.position;
             var rotation = head.rotation;
             Vector3 travel = position - _position;
             var delta = rotation * Quaternion.Inverse(_rotation);
-            if (!enabled || Time.frameCount != _lastFrame + 1 || travel.sqrMagnitude > .0144f ||
+            if (!continuous || travel.sqrMagnitude > .0144f ||
                 Mathf.Abs(delta.w) < .976f || dt < 0 || dt > .2f)
             {
                 _move.Reset();
@@ -48,7 +54,6 @@ namespace CharacterStudio
             }
             _position = position;
             _rotation = rotation;
-            _lastFrame = enabled ? Time.frameCount : -2;
         }
 
         private static readonly int Pivot = Shader.PropertyToID("_HairPivot");

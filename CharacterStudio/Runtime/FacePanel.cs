@@ -171,7 +171,7 @@ namespace CharacterStudio
                 if (GUI.Button(row, GUIContent.none, GUIStyle.none))
                 {
                     if (on) viewer.Comparing = false;
-                    if (!viewer.Comparing) viewer.HandleKey(EventType.KeyDown, Hotkeys[i]);
+                    if (!viewer.Comparing || viewer.CheckOpen) viewer.HandleKey(EventType.KeyDown, Hotkeys[i]);
                     _menu = false;
                 }
             }
@@ -207,7 +207,7 @@ namespace CharacterStudio
                 Fill(new Rect(w - 188, 22, 166, 48), Gold, 12);
                 Text(new Rect(w - 188, 22, 166, 48), viewer.Variant != null ? viewer.VariantName : "Исходный облик", _button, Ink);
             }
-            else if (viewer.CanConverse && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
+            else if (viewer.CanConverse && !viewer.CheckOpen && Button(new Rect(w - 188, 22, 166, 48), "Разговор    T", Ink, Paper))
                 viewer.StartConversation();
             if (viewer.PairActive)
             {
@@ -238,14 +238,22 @@ namespace CharacterStudio
             if (Button(new Rect(x + 8, y + 8, 94, 36), "Анфас", front ? Pine : Ink, Paper)) viewer.Yaw = 0;
             if (Button(new Rect(x + 106, y + 8, 104, 36), "Профиль", profile ? Pine : Ink, Paper))
                 viewer.Yaw = viewer.Yaw < 0 ? -90 : 90;
-            if (viewer.HairView)
+            if (viewer.CheckOpen)
+            {
+                if (Button(new Rect(x+214,y+8,122,36),viewer.PreviewPlaying ? "Пауза" : "Проиграть",Ink,Paper))
+                    viewer.PlayReview();
+                bool original=viewer.Comparing && viewer.Variant==null;
+                if (Button(new Rect(x+340,y+8,120,36),original ? "Черновик" : "Исходный",original ? Gold : Ink,
+                    original ? Ink : Paper)) viewer.ReviewOriginal();
+            }
+            else if (viewer.HairView)
             {
                 if (Button(new Rect(x + 214, y + 8, 122, 36), "Затылок", Mathf.Abs(viewer.Yaw) > 179 ? Pine : Ink, Paper))
                     viewer.Yaw = 180;
             }
             else if (Button(new Rect(x + 214, y + 8, 122, 36), viewer.Smiling ? "Без улыбки" : "Улыбка",
                 viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
-            if (Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
+            if (!viewer.CheckOpen && Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
                 viewer.Live ? Gold : Ink, viewer.Live ? Ink : Paper)) viewer.Live = !viewer.Live;
 
             var stage = new Rect(0, 76, w, h - 178);
@@ -312,7 +320,12 @@ namespace CharacterStudio
                 if (!viewer.HairView && !_secondary && !_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
                 {
                     // Уже первый щелчок сдвигает увеличенный кадр к выбранной области.
-                    if (_focus && !viewer.Comparing && !viewer.DialoguePanel && viewer.Group == _pickedGroup &&
+                    if (viewer.CheckOpen && !viewer.ReviewFigure && viewer.ReviewReady)
+                    {
+                        int group=PortraitFraming.Hit(viewer.Avatar,viewer.portraitCamera,screen);
+                        if ((uint)group<8) viewer.EditReviewFace(group);
+                    }
+                    else if (_focus && !viewer.Comparing && !viewer.DialoguePanel && viewer.Group == _pickedGroup &&
                         (e.mousePosition - _pickedAt).sqrMagnitude <= 36)
                         viewer.Zoom = Mathf.Max(viewer.Zoom, PortraitFraming.DetailZoom);
                     else

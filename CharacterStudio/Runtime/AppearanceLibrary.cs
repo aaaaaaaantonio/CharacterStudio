@@ -113,7 +113,7 @@ namespace CharacterStudio
 
         public IEnumerator SaveLook(int slot, string title, bool replace)
         {
-            if (!Editing || Fitting || Capturing || Conversation != null || Comparing) yield break;
+            if (!Editing || CheckOpen || Fitting || Capturing || Conversation != null || Comparing) yield break;
             var item = StudioLook.Capture(Face, ModelId, title);
             if (!item.ValidHeader) { LibraryMessage = "Дайте образу имя"; yield break; }
             Capturing = true;

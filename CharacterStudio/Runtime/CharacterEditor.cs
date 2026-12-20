@@ -74,7 +74,11 @@ namespace CharacterStudio
             {
                 if (_comparing == value) return;
                 _comparing = value;
-                if (!value) Variant = null;
+                if (!value)
+                {
+                    Variant = null;
+                    if (CheckOpen && (_review.Source>=0 || _review.Pending)) WaitForReview(-1,null);
+                }
                 if (value && Speaking)
                 {
                     _preview.Pause();
@@ -301,6 +305,7 @@ namespace CharacterStudio
         public void StartConversation()
         {
             if (!CanConverse || Conversation != null || Comparing || Fitting) return;
+            if (CheckOpen) LeaveReview();
             EndPair();
             _preview.pitch = 1;
             Face.EndEdit();
@@ -367,6 +372,16 @@ namespace CharacterStudio
                 }
                 return true;
             }
+            if (CheckOpen && type==EventType.KeyDown && !control)
+            {
+                if (key==KeyCode.Space) { PlayReview(); return true; }
+                if (key==KeyCode.LeftArrow || key==KeyCode.RightArrow)
+                {
+                    StepReview(key==KeyCode.LeftArrow ? -1 : 1);
+                    return true;
+                }
+                if (key==KeyCode.P) { LeaveReview(); return true; }
+            }
             if (HidePanel)
             {
                 if (type == EventType.KeyUp && (key == KeyCode.H || key == KeyCode.Escape)) HidePanel = false;
@@ -375,11 +390,20 @@ namespace CharacterStudio
             // При удержании Esc повторы KeyDown должны остаться в редакторе, иначе отменится и команда комнаты.
             if (type == EventType.KeyUp && key == KeyCode.Escape)
             {
-                Close(false);
+                if (CheckOpen) LeaveReview();
+                else Close(false);
                 return true;
             }
             if (type == EventType.KeyUp && key == KeyCode.H) { HidePanel = true; Face.EndEdit(); return true; }
             if (type != EventType.KeyDown) return false;
+            if (CheckOpen)
+            {
+                if (key==KeyCode.L) { OpenReviewLibrary(); return true; }
+                if (control || key==KeyCode.M || key==KeyCode.R || key==KeyCode.T) return true;
+                if (key==KeyCode.F || key==KeyCode.D || key==KeyCode.L || key==KeyCode.V ||
+                    key==KeyCode.N || key==KeyCode.K || key==KeyCode.B || key==KeyCode.G || key==KeyCode.J)
+                    LeaveReview();
+            }
             if (Comparing && (key == KeyCode.D || key == KeyCode.F || key == KeyCode.L || key == KeyCode.V))
                 return false;
             if (key == KeyCode.F || key == KeyCode.D || key == KeyCode.L || key == KeyCode.V) CheckOpen = false;
@@ -438,6 +462,7 @@ namespace CharacterStudio
             Index = index;
             _applyPending = true;
             Comparing = false;
+            if (CheckOpen) { WaitForReview(-1,null); ReviewNotice=""; }
             Avatar.Show(true);
         }
 
@@ -445,8 +470,10 @@ namespace CharacterStudio
         {
             if (!Editing) return;
             if (Conversation != null) StopConversation();
+            if (CheckOpen && !apply) LeaveReview();
             _panel?.StopInput(this);
             if (apply && (Comparing || Fitting)) return;
+            if (CheckOpen) LeaveReview();
             if (apply)
             {
                 _accepted = Index;
@@ -494,10 +521,11 @@ namespace CharacterStudio
             }
             if (Editing) UpdateClothes();
             UpdateCards();
+            if (Editing && CheckOpen && !AdvanceReview(dt)) return;
             Avatar.Body.Restore();
-            if (Editing && Live && !Comparing) _previewTime += dt * Avatar.IdleRate;
+            if (Editing && Live && !Comparing && !CheckOpen) _previewTime += dt * Avatar.IdleRate;
             if (!Editing && !IdlePaused) _idleTime += dt * Avatar.IdleRate;
-            if (!Comparing) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
+            if (!Comparing && !CheckOpen) Expression = Mathf.MoveTowards(Expression, Smiling ? 1 : 0, dt / .34f);
             if (Editing || _applyPending)
             {
                 Avatar.Apply(options[Index], Variant ?? Face, Comparing && Variant == null,
@@ -505,10 +533,12 @@ namespace CharacterStudio
                 _applyPending = false;
             }
             PlaceAvatar();
+            if (CheckOpen && !ReviewFigure)
+                Avatar.Root.position += Stage + Vector3.up*1.6f - Avatar.Head.position;
             BodyPreview(dt);
             if (PairActive) ArrangePair(dt);
             if (Speaking) _preview.pitch = Avatar.Pitch;
-            if (!Comparing)
+            if (!Comparing && !CheckOpen)
             {
                 var idle = Editing ? (Live ? Motion(_previewTime) : default) : Motion(_idleTime);
                 Vector3 target = Vector3.zero;
@@ -525,7 +555,7 @@ namespace CharacterStudio
                 CurrentMouth = ReadSpeech();
             }
             if (Comparing) _turnTime = -1;
-            if (Editing && CheckOpen) CheckPose(dt);
+            if (Editing && CheckOpen) CheckPose();
             else if (Editing && RestTools && NeutralPreview)
                 Avatar.Rig.WithoutRest(default, 0, default, default);
             else if (Editing && (Sculpting || DetailsOpen && DetailGroup is StudioSettings.Contour or StudioSettings.Asymmetry or StudioSettings.Iris))
@@ -534,7 +564,8 @@ namespace CharacterStudio
             bool simulate = HairPhysics && !_resetHair && !Comparing;
             bool paused = Editing ? FullFigure && WalkPaused || CheckOpen && !PreviewPlaying : IdlePaused;
             float hairStep = paused ? 0 : dt;
-            Avatar.Palette.AnimateHair(Avatar.Head, hairStep, simulate, Airflow(Avatar.Root));
+            if (Editing && CheckOpen) ReviewHair();
+            else Avatar.Palette.AnimateHair(Avatar.Head, hairStep, simulate, Airflow(Avatar.Root));
             _resetHair = false;
             if (PairActive) Partner.Palette.AnimateHair(Partner.Head, hairStep, simulate, Airflow(Avatar.Root));
             if (Editing)
@@ -542,8 +573,9 @@ namespace CharacterStudio
                 var pose = Avatar.Root.rotation;
                 StudioLighting(LightMode);
                 _fill.enabled = _rim.enabled = true;
-                var head = Avatar.Head.position;
-                _light.transform.position = head + pose * new Vector3(.71f, .55f, 1.07f);
+                var head = ReviewFigure ? Stage + Vector3.up*(ViewPose==StudioPose.Seat || ViewPose==StudioPose.Squat ? 1.2f : 1.6f) : Avatar.Head.position;
+                _light.transform.position = head + pose * (LightMode==PortraitLightMode.Side ?
+                    new Vector3(-1.12f,.29f,.22f) : new Vector3(.71f, .55f, 1.07f));
                 _fill.transform.position = head + pose * new Vector3(-.57f, .17f, .81f);
                 _rim.transform.position = head + pose * new Vector3(-.6f, .52f, -.47f);
                 var camera = portraitCamera;

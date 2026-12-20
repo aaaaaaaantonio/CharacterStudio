@@ -23,9 +23,65 @@ namespace CharacterStudio
             (_outfitSheet ? _sheetRevision == Face.Revision && (uint)cell < OutfitSet.Count : (uint)cell < PageSize)
                 ? _cards[cell] : null;
 
+        // Данные карточки не зависят от того, какой из четырёх нарядов сейчас выбран.
+        // Сравниваем значения точно, чтобы не показывать устаревшие снимки после Undo.
+        private sealed class OutfitPortrait
+        {
+            private static readonly string[] Slots = { "top", "bottom", "shoes", "inner", "wrist" };
+            private readonly float[] _shared;
+            private readonly int[] _tones = new int[(int)ToneChannel.Top];
+            private readonly int[] _items = new int[Slots.Length*2];
+
+            private static bool Shared(FaceProfile.Trait t) =>
+                t.Group!=Outfit.Group || t.Id=="hairStyle" || t.Id=="beard";
+
+            public OutfitPortrait(FaceProfile face,int index)
+            {
+                _shared=new float[face.All.Count];
+                for (int i=0; i<_shared.Length; i++)
+                    if (Shared(face.All[i])) _shared[i]=face.All[i].Draft.Value;
+                for (int i=0; i<_tones.Length; i++) _tones[i]=face.Tone((ToneChannel)i);
+                for (int i=0; i<Slots.Length; i++)
+                {
+                    _items[2*i]=OutfitSet.Item(face,index,Slots[i]);
+                    _items[2*i+1]=OutfitSet.Rgb(face,index,Slots[i]);
+                }
+            }
+
+            public bool Matches(FaceProfile face,int index)
+            {
+                if (_shared.Length!=face.All.Count) return false;
+                for (int i=0; i<_shared.Length; i++)
+                    if (Shared(face.All[i]) && _shared[i]!=face.All[i].Draft.Value) return false;
+                for (int i=0; i<_tones.Length; i++)
+                    if (_tones[i]!=face.Tone((ToneChannel)i)) return false;
+                for (int i=0; i<Slots.Length; i++)
+                    if (_items[2*i]!=OutfitSet.Item(face,index,Slots[i]) ||
+                        _items[2*i+1]!=OutfitSet.Rgb(face,index,Slots[i])) return false;
+                return true;
+            }
+        }
+
+        private readonly OutfitPortrait?[] _outfitPhotos = new OutfitPortrait?[OutfitSet.Count];
+
+        private void RefreshOutfitCards()
+        {
+            bool redraw=false;
+            for (int i=0; i<OutfitSet.Count; i++)
+            {
+                if (_outfitPhotos[i]?.Matches(Face,i)==true && _cards[i]!=null) continue;
+                if (_cards[i]!=null) Destroy(_cards[i]);
+                _cards[i]=null;
+                _outfitPhotos[i]=null;
+                redraw=true;
+            }
+            if (redraw) _sheetVersion++;
+        }
+
         private void ClearCards()
         {
             _sheetVersion++;
+            System.Array.Clear(_outfitPhotos,0,_outfitPhotos.Length);
             for (int i = 0; i < _cards.Length; i++)
             {
                 if (_cards[i] != null) Destroy(_cards[i]);
@@ -67,7 +123,8 @@ namespace CharacterStudio
             if (_sheetRevision != Face.Revision)
             {
                 _sheetRevision = Face.Revision;
-                if (_outfitSheet || SelectedPreset < 0) ClearCards();
+                if (_outfitSheet) RefreshOutfitCards();
+                else if (SelectedPreset < 0) ClearCards();
             }
             if (_sheetPins != Variation.Mask)
             {
@@ -85,7 +142,7 @@ namespace CharacterStudio
             int actor = Index;
             bool outfits=_outfitSheet;
             bool Current() => version == _sheetVersion && Editing && ShowCards && OnOutfits == outfits && actor == Index &&
-                Conversation == null && Variation.Mask == _sheetPins;
+                Conversation == null && Variation.Mask == _sheetPins && (!outfits || _sheetRevision == Face.Revision);
             try
             {
                 // Если пролистывают несколько страниц подряд, не строим промежуточные образы.
@@ -99,6 +156,7 @@ namespace CharacterStudio
                 {
                     while (Current() && Fitting) yield return null;
                     if (!Current()) yield break;
+                    if (outfits && _cards[cell]!=null) continue;
                     int index = first+cell;
                     var draft = Avatar.Profile(options[actor]);
                     if (!basis.Apply(draft,ModelId)) continue;
@@ -121,7 +179,11 @@ namespace CharacterStudio
                         });
                     }
                     if (!Current()) yield break;
-                    if (_mannequin != null) _cards[cell] = PhotographCard(_mannequin,draft,outfits);
+                    if (_mannequin != null)
+                    {
+                        _cards[cell] = PhotographCard(_mannequin,draft,outfits);
+                        if (outfits) _outfitPhotos[cell]=new OutfitPortrait(Face,index);
+                    }
                     yield return null;
                 }
                 if (Current()) _drawnVersion = version;
@@ -129,7 +191,7 @@ namespace CharacterStudio
             finally
             {
                 _photographing = false;
-                if (!Current()) ReleaseMannequin();
+                if (!Current() && !(outfits && OnOutfits && actor==Index && Editing)) ReleaseMannequin();
             }
         }
 
