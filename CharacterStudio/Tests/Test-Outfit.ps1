@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $root="$PSScriptRoot/../Runtime"
-Add-Type -Path "$root/FaceDraft.cs","$root/StudioSettings.cs","$root/StudioLook.cs","$root/Outfit.cs"
+Add-Type -Path "$root/FaceDraft.cs","$root/StudioSettings.cs","$root/StudioLook.cs","$root/SkinLayers.cs","$root/Outfit.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 $a=[CharacterStudio.FaceProfile]::new($dna)
 [CharacterStudio.StudioSettings]::Attach($a)

@@ -8,6 +8,7 @@ namespace CharacterStudio
     internal sealed class FacePigment
     {
         private readonly StudioAvatar _actor;
+        private readonly Vector4[] _layers = new Vector4[3 * SkinLayers.Count];
         private SkinnedMeshRenderer? _surface;
         private Material? _material, _cornea;
 
@@ -121,7 +122,6 @@ namespace CharacterStudio
         {
             float Value(string id) => profile.Read(id, original);
             var marks = new Vector4(Value("freckles"), Value("blemish"), Value("liner"), Value("scar"));
-            float decal = Value("decal");
             float age = Value("age");
             if (_surface == null || _material == null) return;
             if (_cornea != null) _cornea.SetFloat("_Glint", Value("catchLight"));
@@ -141,8 +141,16 @@ namespace CharacterStudio
             var brows = Value("linkBrows") > .5f ? ToneChannel.Hair : ToneChannel.Brows;
             _material.SetColor("_Brows", Pigment(brows, !original && profile.Tone(brows) > 0 ? 1 : 0));
             _material.SetVector("_Marks", marks);
-            _material.SetVector("_Decal", new Vector4(decal, 18 + Value("decalX") * 34,
-                12 + Value("decalY") * 31, 2 + Value("decalSize") * 8));
+            for (int i=0; i<SkinLayers.Count; ++i)
+            {
+                var layer = SkinLayers.Read(profile,i,original);
+                float theta = (layer.Angle-.5f) * 2 * Mathf.PI;
+                _layers[3*i] = new Vector4((layer.Left ? -1 : 1) * (18 + layer.X * 34),
+                    12 + layer.Y * 31, 2 + layer.Size * 8, (int)layer.Pattern);
+                _layers[3*i+1] = new Vector4(Mathf.Cos(theta),Mathf.Sin(theta),layer.Visible ? layer.Opacity : 0,0);
+                _layers[3*i+2] = PortraitPalette.Unpack(layer.Rgb);
+            }
+            _material.SetVectorArray("_Layers",_layers);
             _material.SetVector("_Age", new Vector4(age, Value("spot"), 2 * Value("lipColor") - 1, 0));
         }
 

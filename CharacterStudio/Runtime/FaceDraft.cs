@@ -18,10 +18,13 @@ namespace CharacterStudio
             set
             {
                 if (!float.IsFinite(value)) return;
-                _value = Math.Clamp(value, Min, Max);
-                if (Steps > 0) _value = (float)Math.Round(_value * Steps) / Steps;
+                _value = Quantize(Math.Clamp(value, Min, Max));
             }
         }
+
+        // Один и тот же результат float нужен при вводе и чтении файла, включая шаги 1/3 и 1/255.
+        internal float Quantize(float value) =>
+            Steps == 0 ? value : (float)(Math.Round((double)value * Steps) / Steps);
 
         public FaceDraft(float original, float span = .23f, int steps = 0)
         {

@@ -8,7 +8,6 @@ Shader "Hidden/CharacterStudio/Pigment"
         _Hairline("Hairline", Color) = (.15,.09,.04,1)
         _Brows("Brows", Color) = (.26,.18,.15,0)
         _Marks("Freckles, mole, liner, scar", Vector) = (0,0,0,0)
-        _Decal("Stamp, x, y, size", Vector) = (0,0,0,0)
         _Age("Age, birthmark, lip gradient", Vector) = (0,0,0,0)
     }
     SubShader
@@ -32,7 +31,8 @@ Shader "Hidden/CharacterStudio/Pigment"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                float4 _Hairline, _Lips, _Blush, _Shadow, _Brows, _Marks, _Decal, _Age;
+                float4 _Hairline, _Lips, _Blush, _Shadow, _Brows, _Marks, _Age;
+                float4 _Layers[12];
             CBUFFER_END
 
             struct Input { float4 vertex : POSITION; float4 rest : TEXCOORD2; float3 normal : NORMAL; };
@@ -124,6 +124,45 @@ Shader "Hidden/CharacterStudio/Pigment"
                 return lerp(1, .08+.64*_Hairline.rgb, saturate(amount));
             }
 
+            float MarkMask(float2 uv, float kind)
+            {
+                if (kind < 1.5)
+                {
+                    float d = abs(uv.x) + abs(uv.y);
+                    return (1 - smoothstep(.84,1,d)) * smoothstep(.38,.6,d);
+                }
+                if (kind < 2.5)
+                {
+                    float2 edge = uv + .055 * sin(uv.yx * 7.5 + float2(.8,2.1)) + .026 * sin(uv * 14);
+                    float d = length(edge * float2(1.19,1.05));
+                    return (1 - smoothstep(.66,1,d)) * (.93 + .07 * sin(uv.y*8 + uv.x*5));
+                }
+                float x = uv.x + .09 * (uv.y*uv.y - .5) + .024 * sin(uv.y * 6);
+                float taper = saturate(1 - uv.y*uv.y);
+                return (1 - smoothstep(.06*taper,.04 + .18*taper,abs(x))) * smoothstep(0,.35,taper);
+            }
+
+            // Покрытие каждого слоя замещает предыдущий цвет там, где их маски пересекаются.
+            float3 ApplyMarks(float3 skin, float2 p)
+            {
+                float3 color = skin;
+                [unroll]
+                for (int k = 0; k < 4; ++k)
+                {
+                    float4 shape = _Layers[k*3];
+                    float4 turn = _Layers[k*3+1];
+                    if (shape.w > .5 && turn.z > 0)
+                    {
+                        float2 d = (p - shape.xy) / max(.1,shape.z);
+                        float2 uv = float2(dot(d,turn.xy), dot(d,float2(-turn.y,turn.x)));
+                        float mask = MarkMask(uv,shape.w);
+                        float3 pigment = .16 + 1.17 * _Layers[k*3+2].rgb;
+                        color = lerp(color,skin * pigment,mask * turn.z);
+                    }
+                }
+                return color;
+            }
+
             half4 Frag(Output i) : SV_Target
             {
                 float2 p = i.rest.xy;
@@ -148,9 +187,7 @@ Shader "Hidden/CharacterStudio/Pigment"
                 c *= 1 - _Age.y * float3(.28,.44,.49) * Patch(p - float2(-43,21) + .65 * sin(p.yx),float2(6,9),.64);
                 float scar = Patch(float2(p.x + 37 - .37 * (p.y-36),p.y-36),float2(1.15,12),.04);
                 c *= 1 + float3(.39,.17,.12) * _Marks.w * scar;
-                float2 m = (p - _Decal.yz) / max(.1,_Decal.w);
-                float diamond = (1 - smoothstep(.84,1,abs(m.x)+abs(m.y))) * smoothstep(.38,.6,abs(m.x)+abs(m.y));
-                c *= 1 - .84 * _Decal.x * diamond;
+                c = ApplyMarks(c,p);
                 c *= lerp(1, .32 + .85 * _Blush.rgb, .68 * _Blush.a * cheek);
                 float2 eye = q - float2(31,62);
                 float arc = eye.y - 5.2 * saturate(1-eye.x*eye.x/260) - .08 * eye.x;

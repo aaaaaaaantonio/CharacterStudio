@@ -11,6 +11,8 @@ namespace CharacterStudio
 
         public void StopInput(CharacterEditor viewer)
         {
+            EndLayerGesture(viewer.Face,true);
+            _field = -1;
             _sculpt?.Finish(false);
             _sculpt = null;
             viewer.LockedGroup = null;
@@ -50,8 +52,9 @@ namespace CharacterStudio
 
         public void LostFocus(CharacterEditor viewer)
         {
-            if (_sculpt == null) return;
-            _sculpt.Finish(true);
+            if (_sculpt == null && _dragLayer == null) return;
+            EndLayerGesture(viewer.Face,true);
+            _sculpt?.Finish(true);
             _sculpt = null;
             viewer.LockedGroup = null;
             _turning = false;
@@ -90,12 +93,12 @@ namespace CharacterStudio
                 if (e.type == EventType.KeyUp) _escapeHeld = false;
                 return true;
             }
-            if (_sculpt != null)
+            if (_sculpt != null || _dragLayer != null)
             {
                 if (e.keyCode == KeyCode.Escape)
                 {
                     _escapeHeld = e.type == EventType.KeyDown;
-                    _sculpt.Finish(true);
+                    _sculpt?.Finish(true);
                     StopInput(viewer);
                     GUIUtility.hotControl = 0;
                 }
@@ -125,6 +128,7 @@ namespace CharacterStudio
                 } : t.Group == viewer.ActiveGroup;
                 if (!visible) continue;
                 if (viewer.DetailsOpen && viewer.DetailGroup == StudioSettings.Iris && !VisibleEyeField(t)) continue;
+                if (MarksOpen(viewer) && !VisibleLayerField(viewer.Face,t)) continue;
                 first ??= t;
                 if (active != null) { next = t; break; }
                 if (_selected == null || t.Id == _selected) active = t;

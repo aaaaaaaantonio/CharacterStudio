@@ -115,10 +115,11 @@ namespace CharacterStudio
             Define(Hair, "lash", "Густота ресниц", 0);
             Define(Marks, "scar", "Шрам на скуле", 0);
             Define(Marks, "spot", "Родимое пятно", 0);
-            Define(Marks, "decal", "Метка на щеке", 0);
+            Define(Marks, "decal", "Непрозрачность", 0);
             Define(Marks, "decalX", "По горизонтали");
             Define(Marks, "decalY", "По вертикали");
             Define(Marks, "decalSize", "Размер метки");
+            SkinLayers.Attach(profile);
             void Dna(int group, string id, string label, float span) =>
                 profile.Define(group, id, label, genes != null && genes.TryGetValue(id, out float value) ? value : .5f, span);
             Dna(Frame, "height", "Рост", .16f);

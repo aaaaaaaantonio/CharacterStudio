@@ -259,10 +259,13 @@ namespace CharacterStudio
             var across = drawing ? FaceSculpt.Target(viewer.Face, _hover, sideView, false) : null;
             var up = drawing ? FaceSculpt.Target(viewer.Face, _hover, sideView, true) : null;
             bool editable = across != null || up != null;
-            string hint = viewer.Sculpting ? ShapeHint(viewer, across, up) :
+            string hint = MarksOpen(viewer) && _layerPage != 3 && !viewer.Comparing ?
+                "Тяните метку на лице    ·    Shift точнее    ·    ПКМ поворачивает" :
+                viewer.Sculpting ? ShapeHint(viewer, across, up) :
                 _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
                 "Тяните для поворота    ·    Колесо меняет масштаб";
             Text(new Rect(x, y + 46, 468, 26), help ?? hint, _hint, Paper);
+            if (LayerGesture(viewer,e,id)) return;
             if (editable) DrawAxes(e.mousePosition, across != null, up != null);
             if (e.type == EventType.ScrollWheel && inside && GUIUtility.hotControl == 0)
             {
@@ -378,10 +381,12 @@ namespace CharacterStudio
                 movement ? "Настройки сохраняются вместе с образом" :
                 clothes ? "G    Вернуться к лицу" :
                 body ? "Повторный щелчок по шагу ставит паузу" :
-                colors ? (_field == 3 ? "Шесть цифр HEX    ·    Enter подтверждает" :
+                MarksOpen(viewer) && _layerPage == 0 ? "Выберите слой, затем рисунок" :
+                colors || MarksOpen(viewer) && _layerPage == 2 ? (_field == 3 ? "Шесть цифр HEX    ·    Enter подтверждает" :
                 _field >= 0 ? "Число от 0 до 255    ·    Enter подтверждает" :
                 "Щёлкните по числу или коду HEX для ввода") :
                 _entry != null ? "Введите от −100 до 100     Enter — готово" :
+                MarksOpen(viewer) ? "Shift + щелчок по числу для точного ввода" :
                 _selected != null ? "Стрелки   ·   Enter — число   ·   Клик — сброс" :
                 "Нажмите на число для сброса одной черты";
             Text(new Rect(x, bottom - 173, 338, 23), tip, _hint, Muted);

@@ -38,6 +38,7 @@ namespace CharacterStudio
                 _detailGroup = value;
                 if (value != StudioSettings.Iris) GazeFixed = false;
                 else if (DetailsOpen) FrameEyes();
+                if (DetailsOpen && value == StudioSettings.Marks) { Group = 2; Zoom = 1.52f; }
             }
         }
 
@@ -132,6 +133,11 @@ namespace CharacterStudio
                 }
             }
             int group = viewer.DetailGroup;
+            if (group == StudioSettings.Marks)
+            {
+                LayerDetails(viewer,x,y);
+                return;
+            }
             if (group == StudioSettings.Iris)
             {
                 EyeDetails(viewer, x, y);

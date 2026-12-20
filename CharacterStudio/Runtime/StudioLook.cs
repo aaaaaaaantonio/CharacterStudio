@@ -104,7 +104,7 @@ namespace CharacterStudio
                         VersionTwoLength(field.id) || !values.TryAdd(field.id, field.value)) return false;
                     var d = t.Draft;
                     if (field.value < d.Min || field.value > d.Max ||
-                        d.Steps > 0 && field.value * d.Steps % 1 != 0) return false;
+                        !field.value.Equals(d.Quantize(field.value))) return false;
                 }
                 return true;
             }
@@ -124,6 +124,7 @@ namespace CharacterStudio
                 if (!VersionTwoLength(t.Id) && (t.Extension.Length == 0 || sections.Contains(t.Extension))) return false;
                 values.Add(t.Id, t.Draft.Original);
             }
+            if (!SkinLayers.Validate(values,sections.Contains(SkinLayers.Section))) return false;
             return version == 1 || profile.CombinationAllowed == null || profile.CombinationAllowed(values);
         }
 

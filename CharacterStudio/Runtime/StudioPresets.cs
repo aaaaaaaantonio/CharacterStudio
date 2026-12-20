@@ -66,6 +66,7 @@ namespace CharacterStudio
                 }
                 else d.Value = field.Value*.01f;
             }
+            if (section == PresetSection.Marks && !pins.Locked(11)) SkinLayers.UseLegacyPreset(profile);
             if (pins.Locked(8)) return;
             foreach (var tone in preset.Colors)
             {

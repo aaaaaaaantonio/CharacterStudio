@@ -69,7 +69,9 @@ namespace CharacterStudio
 
         private bool ColorKey(CharacterEditor editor, Event e)
         {
-            if (_field < 0 || editor.Group != PortraitFraming.Colors || editor.Comparing) { _field = -1; return false; }
+            bool layer = MarksOpen(editor) && _layerPage == 2;
+            if (_field < 0 || (!layer && editor.Group != PortraitFraming.Colors) || editor.Comparing)
+            { _field = -1; return false; }
             if (e.type == EventType.KeyUp) return true;
             if (e.keyCode == KeyCode.Escape) { _escapeHeld = true; _field = -1; }
             else if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
@@ -78,8 +80,11 @@ namespace CharacterStudio
                 if ((!hex || _digits.Length == 6) && int.TryParse(_digits,
                     hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out int n))
                 {
-                    int rgb = PortraitPalette.Pack(editor.Avatar.Palette.Display(editor.Face, _target, false));
-                    editor.Face.SetRgb(_target, hex ? n : WithByte(rgb, _field, Mathf.Clamp(n, 0, 255)));
+                    int rgb = layer ? SkinLayers.Read(editor.Face,LayerIndex(editor.Face)).Rgb :
+                        PortraitPalette.Pack(editor.Avatar.Palette.Display(editor.Face,_target,false));
+                    editor.Face.BeginEdit();
+                    WriteColor(editor.Face,hex ? n : WithByte(rgb,_field,Mathf.Clamp(n,0,255)),layer ? _layerId : -1);
+                    editor.Face.EndEdit();
                     _field = -1;
                 }
             }
@@ -99,7 +104,16 @@ namespace CharacterStudio
             return (rgb & ~(255 << shift)) | (value << shift);
         }
 
-        private void ColorDrag(FaceProfile profile, Rect r, int rgb, int axis)
+        private void WriteColor(FaceProfile face, int rgb, int layer)
+        {
+            if (layer < 0) { face.SetRgb(_target,rgb); return; }
+            var k = SkinLayers.For(layer);
+            face.Control(k.Red).Value = (rgb >> 16) / 255f;
+            face.Control(k.Green).Value = ((rgb >> 8) & 255) / 255f;
+            face.Control(k.Blue).Value = (rgb & 255) / 255f;
+        }
+
+        private void ColorDrag(FaceProfile profile, Rect r, int rgb, int axis, int layer)
         {
             var type = Event.current.type;
             if (!Drag(r, out var p)) return;
@@ -114,7 +128,7 @@ namespace CharacterStudio
                 next = PortraitPalette.Pack(Color.HSVToRGB(_hue, _sat, _light));
             }
             else next = WithByte(rgb, axis, Mathf.RoundToInt(x * 255));
-            profile.SetRgb(_target, next);
+            WriteColor(profile,next,layer);
             if (type == EventType.MouseUp) profile.EndEdit();
         }
 
@@ -144,15 +158,20 @@ namespace CharacterStudio
                 Text(new Rect(x, y + 210, 338, 42), "У этой модели нет подходящего материала", _hint, Muted);
                 return;
             }
-            Color color = palette.Display(face, _target, editor.Comparing);
+            ColorPicker(face,x,y,palette.Display(face,_target,editor.Comparing),-1);
+        }
+
+        private void ColorPicker(FaceProfile face, float x, float y, Color color, int layer)
+        {
             int rgb = PortraitPalette.Pack(color);
             UpdateGradients(rgb);
-            var field = new Rect(x, y + 186, 296, 146);
-            var hueBar = new Rect(x + 308, y + 186, 30, 146);
+            float offset = layer < 0 ? 0 : 42;
+            var field = new Rect(x,y+186+offset,296,146-offset);
+            var hueBar = new Rect(x+308,field.y,30,field.height);
             GUI.DrawTexture(field, _sv);
             GUI.DrawTexture(hueBar, _spectrum);
-            ColorDrag(face, field, rgb, -2);
-            ColorDrag(face, hueBar, rgb, -1);
+            ColorDrag(face, field, rgb, -2,layer);
+            ColorDrag(face, hueBar, rgb, -1,layer);
             float cx = x + _sat * field.width, cy = field.yMax - _light * field.height;
             Fill(new Rect(cx - 8, cy - 8, 16, 16), Ink, 8);
             Fill(new Rect(cx - 6, cy - 6, 12, 12), Color.white, 6);
@@ -164,8 +183,17 @@ namespace CharacterStudio
             Fill(new Rect(x, y + 347, 82, 34), color, 7);
             if (Button(new Rect(x + 90, y + 347, 129, 34), "#" + (_field == 3 ? _digits + "|" : rgb.ToString("X6")),
                 _field == 3 ? Gold : Stone, Ink)) { _field = 3; _digits = ""; }
-            string reset = _target == ToneChannel.RightEye ? "Связать" : "Сброс";
-            if (Button(new Rect(x + 227, y + 347, 111, 34), reset, Stone, Ink)) face.SetTone(_target, 0);
+            string reset = layer < 0 && _target == ToneChannel.RightEye ? "Связать" : "Сброс";
+            if (Button(new Rect(x + 227, y + 347, 111, 34), reset, Stone, Ink))
+            {
+                if (layer < 0) face.SetTone(_target,0);
+                else
+                {
+                    face.BeginEdit();
+                    WriteColor(face,DefaultInk(SkinLayers.Read(face,LayerIndex(face)).Pattern),layer);
+                    face.EndEdit();
+                }
+            }
             for (int i = 0; i < 3; i++)
             {
                 int value = (rgb >> (16 - 8 * i)) & 255;
@@ -174,7 +202,7 @@ namespace CharacterStudio
                 var strip = new Rect(x + 34, top + 8, 225, 14);
                 var uv = new Rect(.25f, 0, .5f, 1);
                 GUI.DrawTextureWithTexCoords(strip, _bars[i], uv);
-                ColorDrag(face, new Rect(strip.x, top, strip.width, 30), rgb, i);
+                ColorDrag(face, new Rect(strip.x, top, strip.width, 30), rgb, i,layer);
                 float thumb = strip.x + strip.width * value / 255;
                 Fill(new Rect(thumb - 5, top + 3, 10, 24), Ink, 4);
                 Fill(new Rect(thumb - 3, top + 5, 6, 20), Color.white, 3);

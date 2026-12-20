@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $r="$PSScriptRoot/../Runtime"
-Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/Outfit.cs","$r/FamilyTraits.cs","$r/FaceVariation.cs"
+Add-Type -Path "$r/FaceDraft.cs","$r/StudioSettings.cs","$r/StudioLook.cs","$r/SkinLayers.cs","$r/Outfit.cs","$r/FamilyTraits.cs","$r/FaceVariation.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach ($id in 'mouthSize','headWidth','noseWidth','eyeSize') { $dna[$id]=0.5 }
 function New-TestFace {
