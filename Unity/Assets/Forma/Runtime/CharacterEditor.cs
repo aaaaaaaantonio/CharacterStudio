@@ -473,6 +473,11 @@ namespace Forma
         public void Close(bool apply)
         {
             if (!Editing) return;
+            if (apply && !ValidDraft())
+            {
+                WardrobeNotice = "Проверьте облик и совместимость вещей во всех комплектах";
+                return;
+            }
             if (Conversation != null) StopConversation();
             if (CheckOpen && !apply) LeaveReview();
             _panel?.StopInput(this);

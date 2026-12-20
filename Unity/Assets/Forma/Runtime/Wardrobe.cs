@@ -12,7 +12,7 @@ namespace Forma
     [Serializable]
     public sealed class StyleItem
     {
-        public string slot = "", label = "";
+        public string slot = "", label = "", id = "";
         public int number;
         public UMATextRecipe? recipe;
         public bool Accepts(string race) => recipe == null || recipe.compatibleRaces.Contains(race);
@@ -40,10 +40,22 @@ namespace Forma
 
         private StyleItem? Catalog(int index, string slot, int n)
         {
+            string? id = ProfileSchema.ItemId(slot, n);
+            if (n <= 0 || id == null) return null;
             string target = TargetSlot(slot);
             string race = options[index].Definition.RaceName;
-            return Array.Find(wardrobe, i => i != null && i.slot == slot && i.number == n &&
-                (i.recipe == null ? slot == "beard" && n == 1 : i.recipe.wardrobeSlot == target && i.Accepts(race)));
+            StyleItem? found = null;
+            foreach (var item in wardrobe)
+            {
+                if (item == null || item.slot != slot) continue;
+                // Только старые каталоги без ID опираются на номер. Порядок карточек произволен.
+                if (string.IsNullOrEmpty(item.id) ? item.number != n : item.id != id) continue;
+                if (item.recipe == null ? id != "beard.shaved" :
+                    item.recipe.wardrobeSlot != target || !item.Accepts(race)) continue;
+                if (found != null) return null;
+                found = item;
+            }
+            return found;
         }
 
         private static string TargetSlot(string slot) => slot switch

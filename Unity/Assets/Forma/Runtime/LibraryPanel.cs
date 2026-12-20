@@ -97,7 +97,7 @@ namespace Forma
                     _overwrite = false;
                 }
             }
-            var selected = shelf.Get(_slot);
+            var selected = shelf.Peek(_slot);
             string label = selected?.title ?? (shelf.Occupied(_slot) ? "Недоступно" : "Свободно");
             string title = string.IsNullOrWhiteSpace(_name) ? "Образ " + (_slot + 1) : _name.Trim();
             Fill(input, _typing ? Gold : Stone, 8);

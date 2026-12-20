@@ -135,7 +135,7 @@ namespace Forma
             GUI.enabled=available && !editor.Fitting && changed && !blocked && _transferring;
             if (Button(new Rect(x+145,y+488,193,39),"Подтвердить",GUI.enabled ? Pine : Stone,GUI.enabled ? Paper : Muted))
             {
-                if (OutfitSet.Apply(face,_preview)) StopWardrobeInput();
+                if (editor.ApplyOutfitTransfer(_preview)) StopWardrobeInput();
                 else PreviewTransfer(face);
             }
             GUI.enabled=available;

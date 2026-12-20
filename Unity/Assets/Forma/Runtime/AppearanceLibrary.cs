@@ -23,7 +23,8 @@ namespace Forma
         private StudioShelf? _shelf;
         public StudioShelf Shelf => _shelf ??= new StudioShelf(Path.Combine(Application.dataPath, "..", "StudioLooks"));
 
-        internal bool CanIdentifyModels => Array.TrueForAll(_modelIds, StudioLook.ValidModelId);
+        internal bool CanIdentifyModels => ProfileSchema.ValidModels(_modelIds);
+        public ProfileSchema DescribeProfile() => ProfileSchema.Describe(Face, ModelId);
 
         private void InitializeLooks()
         {
@@ -59,11 +60,35 @@ namespace Forma
             LibraryMessage = "Записан вариант " + (n == 0 ? "A" : "B");
         }
 
+        // Даже при переносе одного раздела полный файл сначала проверяем на его собственной основе.
+        private FaceProfile? Candidate(StudioLook item, int index)
+        {
+            if (!CanIdentifyModels || (uint)index >= _modelIds.Length || item.model != _modelIds[index]) return null;
+            var profile = _bases[index].Profile(options[index]);
+            return item.Apply(profile, _modelIds[index]) && Available(index, profile) ? profile : null;
+        }
+
+        private bool ValidDraft() => Candidate(StudioLook.Capture(Face, ModelId, "Draft"), Index) != null;
+
+        private bool CanTransfer => Editing && !Comparing && !Fitting && !Capturing && Conversation == null && !CheckOpen;
+
+        public bool PasteGarment(StudioLook? source, string slot)
+        {
+            if (!CanTransfer || source == null || slot is not ("top" or "bottom" or "shoes" or "wrist" or "inner"))
+                return false;
+            var donor = Candidate(source, Index);
+            return donor != null && ValidDraft() && Outfit.Transfer(donor, Face, slot);
+        }
+
+        // Все источники этой операции уже входят в проверяемые четыре комплекта.
+        public bool ApplyOutfitTransfer(OutfitChange[] changes) =>
+            CanTransfer && ValidDraft() && OutfitSet.Apply(Face, changes);
+
         public bool Preview(StudioLook? item)
         {
             if (item == null || !Editing || Conversation != null) return false;
-            var profile = Avatar.Profile(options[Index]);
-            if (!item.Apply(profile, ModelId) || !Available(Index, profile))
+            var profile = Candidate(item, Index);
+            if (profile == null)
             {
                 LibraryMessage = "Несовместимая основа или предмет";
                 return false;
@@ -77,18 +102,16 @@ namespace Forma
         public bool RestoreHairDye(StudioLook? item)
         {
             if (item == null || !Editing || Comparing || Fitting || Conversation != null || Capturing) return false;
-            int index = Array.IndexOf(_modelIds, item.model);
-            if (index >= 0)
-            {
-                var source = _bases[index].Profile(options[index]);
-                if (item.Apply(source, item.model) && StudioSettings.CopyHairDye(source, Face))
-                {
-                    LibraryMessage = "Окраска волос перенесена";
-                    return true;
-                }
-            }
-            LibraryMessage = "Не удалось прочитать окраску";
-            return false;
+            var source = Candidate(item, Array.IndexOf(_modelIds, item.model));
+            return RestoreHairPalette(source == null ? null : HairDyeRecipe.Capture(source));
+        }
+
+        public bool RestoreHairPalette(HairDyeRecipe? recipe)
+        {
+            if (!Editing || Comparing || Fitting || Conversation != null || Capturing) return false;
+            bool restored = recipe?.Apply(Face) == true;
+            LibraryMessage = restored ? "Окраска волос перенесена" : "Не удалось прочитать окраску";
+            return restored;
         }
 
         public bool RestoreLook(StudioLook? item, int group = -1)
@@ -100,8 +123,7 @@ namespace Forma
                 LibraryMessage = "Несовместимая основа";
                 return false;
             }
-            var candidate = _bases[index].Profile(options[index]);
-            if (!item.Apply(candidate, _modelIds[index]) || !Available(index, candidate) ||
+            if (Candidate(item, index) == null ||
                 !item.Apply(_faces[index], _modelIds[index], group))
             {
                 LibraryMessage = "Несовместимый облик";
@@ -118,6 +140,7 @@ namespace Forma
             if (!Editing || CheckOpen || Fitting || Capturing || Conversation != null || Comparing) yield break;
             var item = StudioLook.Capture(Face, ModelId, title);
             if (!item.ValidHeader) { LibraryMessage = "Дайте образу имя"; yield break; }
+            if (Candidate(item,Index) == null) { LibraryMessage = "Несовместимый облик"; yield break; }
             Capturing = true;
             try
             {
@@ -125,6 +148,7 @@ namespace Forma
                 yield return null;
                 yield return new WaitForEndOfFrame();
                 if (!Editing || Conversation != null || ModelId != item.model) yield break;
+                if (Candidate(item,Index) == null) { LibraryMessage = "Несовместимый облик"; yield break; }
                 item.thumbnail = PortraitIcon.Capture(portraitCamera, Avatar);
                 Shelf.Save(slot, item, replace);
                 LibraryMessage = Shelf.Notice;

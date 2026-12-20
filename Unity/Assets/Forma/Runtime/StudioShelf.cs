@@ -10,7 +10,7 @@ namespace Forma
     public sealed class StudioShelf
     {
         public const int Slots = 12;
-        private const int MaxBytes = 131072;
+        private const int MaxBytes = StudioLook.MaxBytes;
         private readonly string _folder;
         private readonly StudioLook?[] _items = new StudioLook?[Slots];
         private readonly Texture2D?[] _icons = new Texture2D?[Slots];
@@ -30,8 +30,8 @@ namespace Forma
                     if (file.Length < 2 || file.Length > MaxBytes) throw new InvalidDataException();
                     using var reader = new BinaryReader(file);
                     var json = new UTF8Encoding(false, true).GetString(reader.ReadBytes((int)file.Length));
-                    var look = JsonUtility.FromJson<StudioLook>(json);
-                    if (look == null || !look.ValidHeader || !PortraitIcon.Valid(look.thumbnail)) throw new InvalidDataException();
+                    var look = JsonUtility.FromJson<StudioLook>(json)?.Snapshot();
+                    if (look == null || !PortraitIcon.Valid(look.thumbnail)) throw new InvalidDataException();
                     _items[i] = look;
                 }
                 catch (Exception ex) when (ex is IOException || ex is ArgumentException ||
@@ -43,25 +43,31 @@ namespace Forma
         }
 
         private string PathFor(int slot) => Path.Combine(_folder, "look-" + (slot + 1).ToString("D2") + ".json");
-        public StudioLook? Get(int slot) => (uint)slot < Slots ? _items[slot] : null;
+        // Панель читает данные многократно за кадр. За пределы библиотеки выдаём независимые копии.
+        internal StudioLook? Peek(int slot) => (uint)slot < Slots ? _items[slot] : null;
+        public StudioLook? Get(int slot) => Peek(slot)?.Snapshot();
         public bool Occupied(int slot) => (uint)slot < Slots && (_items[slot] != null || File.Exists(PathFor(slot)));
 
         public Texture2D? Icon(int slot)
         {
-            var look = Get(slot);
+            var look = Peek(slot);
             if (look == null || look.thumbnail.Length == 0) return null;
             return _icons[slot] ??= PortraitIcon.Decode(look.thumbnail);
         }
 
         public bool Save(int slot, StudioLook look, bool replace = false)
         {
-            if ((uint)slot >= Slots || !look.ValidHeader || !PortraitIcon.Valid(look.thumbnail)) return false;
+            if ((uint)slot >= Slots || look?.Snapshot() is not StudioLook snapshot || !PortraitIcon.Valid(snapshot.thumbnail))
+            {
+                Notice = "Неверные данные облика или ячейки";
+                return false;
+            }
             if (Occupied(slot) && !replace) { Notice = "Ячейка занята"; return false; }
             var path = PathFor(slot);
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                var json = Encoding.UTF8.GetBytes(JsonUtility.ToJson(look));
+                var json = Encoding.UTF8.GetBytes(JsonUtility.ToJson(snapshot));
                 if (json.Length > MaxBytes) throw new InvalidDataException();
                 Directory.CreateDirectory(_folder);
                 if ((File.GetAttributes(_folder) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
@@ -70,9 +76,13 @@ namespace Forma
                     stream.Write(json, 0, json.Length);
                     stream.Flush(true);
                 }
-                if (replace && File.Exists(path)) File.Replace(temp, path, null);
+                if (replace && File.Exists(path))
+                {
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException();
+                    File.Replace(temp, path, null);
+                }
                 else File.Move(temp, path);
-                _items[slot] = look;
+                _items[slot] = snapshot;
                 if (_icons[slot] != null) UnityEngine.Object.Destroy(_icons[slot]);
                 _icons[slot] = null;
                 Notice = "Сохранено в ячейке " + (slot + 1);

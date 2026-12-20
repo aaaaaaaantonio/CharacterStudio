@@ -51,7 +51,7 @@ namespace Forma
             public string Label { get; }
             public int AnatomyGroup => Extension == "eyes" ? 3 : Id switch
             {
-                "bridge" or "tipLift" => 4,
+                "bridge" or "tipLift" or "leftNoseWing" or "rightNoseWing" => 4,
                 "lipBow" or "leftCorner" or "rightCorner" => 5,
                 "chinTaper" => 1,
                 "outerLids" or "leftBrow" or "rightBrow" or "browAngle" or "irisFibre" or "irisRing" => 3,
@@ -224,7 +224,7 @@ namespace Forma
         internal int BaseTone(ToneChannel channel) => _tones[(int)channel];
         internal void SetBaseTone(ToneChannel channel, int tone) => _tones[(int)channel] = tone;
         public int Tone(ToneChannel channel) => Outfits?.ActiveTone(channel) ?? BaseTone(channel);
-        private void WriteTone(ToneChannel channel, int tone)
+        internal void WriteTone(ToneChannel channel, int tone)
         {
             if (Outfits?.SetTone(channel,tone) != true) SetBaseTone(channel,tone);
         }

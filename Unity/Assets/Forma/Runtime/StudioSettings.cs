@@ -8,10 +8,15 @@ namespace Forma
 
         public static FaceDraft? Partner(FaceProfile face, FaceProfile.Trait trait)
         {
-            if (trait.Group != Asymmetry && trait.Extension != "eyes") return null;
-            string partner = trait.Id.StartsWith("left", System.StringComparison.Ordinal)
+            string? partner = PartnerId(trait);
+            return partner != null && face.Has(partner) ? face.Control(partner) : null;
+        }
+
+        internal static string? PartnerId(FaceProfile.Trait trait)
+        {
+            if (trait.Group != Asymmetry && trait.Extension != "eyes" && trait.Extension != NoseSection) return null;
+            return trait.Id.StartsWith("left", System.StringComparison.Ordinal)
                 ? "right" + trait.Id.Substring(4) : "left" + trait.Id.Substring(5);
-            return face.Has(partner) ? face.Control(partner) : null;
         }
 
         public static void ClearMakeup(FaceProfile profile)
@@ -26,22 +31,11 @@ namespace Forma
         }
 
         public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22, Rest = 23,
-            HairDye = 24, HairLinks = 25;
+            HairDye = 24, HairLinks = 25, NoseWings = 26;
+        internal const string NoseSection = "noseWings";
 
-        private static readonly string[] DyeFields = { "roots", "tips", "hairShine", "rootEnd", "tipStart" };
-
-        public static bool CopyHairDye(FaceProfile source, FaceProfile target)
-        {
-            foreach (string key in DyeFields) if (!source.Has(key) || !target.Has(key)) return false;
-            target.EndEdit();
-            target.BeginEdit();
-            foreach (string key in DyeFields) target.Control(key).Value = source.Read(key);
-            target.CopyTone(source, ToneChannel.Roots);
-            target.CopyTone(source, ToneChannel.Hair);
-            target.CopyTone(source, ToneChannel.Tips);
-            target.EndEdit();
-            return true;
-        }
+        public static bool CopyHairDye(FaceProfile source, FaceProfile target) =>
+            HairDyeRecipe.Capture(source)?.Apply(target) == true;
 
         public static void SetCurl(FaceProfile profile, float strength, float cycles)
         {
@@ -157,6 +151,53 @@ namespace Forma
             profile.Define(Rest, "restBrow", "Положение бровей", .5f, extension: "rest");
             profile.Define(Rest, "restEyes", "Раскрытие глаз", .5f, extension: "rest");
             profile.Define(Rest, "restCorners", "Уголки губ", .5f, extension: "rest");
+            // Стороны хранятся вместе. Нейтральная пара не меняет облик из ранних v4.
+            profile.Define(NoseWings, "leftNoseWing", "Левое крыло носа", .5f, extension: NoseSection);
+            profile.Define(NoseWings, "rightNoseWing", "Правое крыло носа", .5f, extension: NoseSection);
+        }
+    }
+
+    // Самостоятельная палитра не содержит ссылок на модель, гардероб или форму волос.
+    [System.Serializable]
+    public sealed class HairDyeRecipe
+    {
+        public int version;
+        public string hair = "", roots = "", tips = "";
+        public float rootShade = float.NaN, tipLight = float.NaN, rootEnd = float.NaN, tipStart = float.NaN;
+
+        private static bool Supported(FaceProfile face) => face.Has("roots") && face.Has("tips") &&
+            face.Has("rootEnd") && face.Has("tipStart");
+
+        public static HairDyeRecipe? Capture(FaceProfile face) => !Supported(face) ? null : new HairDyeRecipe
+        {
+            version = 1,
+            hair = StudioLook.DyeCode(face, ToneChannel.Hair),
+            roots = StudioLook.DyeCode(face, ToneChannel.Roots),
+            tips = StudioLook.DyeCode(face, ToneChannel.Tips),
+            rootShade = face.Read("roots"), tipLight = face.Read("tips"),
+            rootEnd = face.Read("rootEnd"), tipStart = face.Read("tipStart")
+        };
+
+        public bool Apply(FaceProfile target)
+        {
+            static bool Unit(float value) => value >= 0 && value <= 1;
+            if (version != 1 || !Supported(target) || !Unit(rootShade) || !Unit(tipLight) ||
+                !Unit(rootEnd) || !Unit(tipStart)) return false;
+            int main = StudioLook.DyeTone(hair, ToneChannel.Hair);
+            int start = StudioLook.DyeTone(roots, ToneChannel.Roots);
+            int end = StudioLook.DyeTone(tips, ToneChannel.Tips);
+            if (main < 0 || start < 0 || end < 0) return false;
+            target.EndEdit();
+            target.BeginEdit();
+            target.WriteTone(ToneChannel.Hair, main);
+            target.WriteTone(ToneChannel.Roots, start);
+            target.WriteTone(ToneChannel.Tips, end);
+            target.Control("roots").Value = rootShade;
+            target.Control("tips").Value = tipLight;
+            target.Control("rootEnd").Value = rootEnd;
+            target.Control("tipStart").Value = tipStart;
+            target.EndEdit();
+            return true;
         }
     }
 }

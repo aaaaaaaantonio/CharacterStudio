@@ -134,8 +134,8 @@ namespace Forma
         private static readonly string[] Filters = { "Комплект", "Предметы", "Причёска" };
         private static readonly string[] Occasions = { "Базовый", "Спорт", "Прогулка" };
         private int _part;
-        private FaceProfile? _clipboard;
-        private string _copiedModel = "", _piece = "";
+        private StudioLook? _clipboard;
+        private string _piece = "";
 
         private void PoseButtons(CharacterEditor viewer, float x, float y)
         {
@@ -366,15 +366,13 @@ namespace Forma
                     Row(id, id=="inner" ? "ПОД ХУДИ" : "ПОДХОДИТ К ЭТОМУ ОБЛИКУ", id=="inner" ? 2 : _part < 2 ? 4 : 3, 244);
                     if (Button(new Rect(x,y+343,164,37), "Копировать", Stone, Ink))
                     {
-                        _clipboard = v.Avatar.Profile(v.options[v.Index]);
-                        StudioLook.Capture(face, v.ModelId, "Copy").Apply(_clipboard,v.ModelId);
-                        _copiedModel = v.ModelId;
+                        _clipboard = StudioLook.Capture(face, v.ModelId, "Copy");
                         _piece = id;
                     }
                     bool enabled = GUI.enabled;
-                    GUI.enabled = enabled && _clipboard != null && _piece == id && _copiedModel == v.ModelId;
+                    GUI.enabled = enabled && !v.Fitting && _piece == id && _clipboard?.model == v.ModelId;
                     if (Button(new Rect(x+174,y+343,164,37), "Вставить с RGB", Stone, GUI.enabled ? Ink : Muted))
-                        Outfit.Transfer(_clipboard!,face,id);
+                        v.PasteGarment(_clipboard,id);
                     GUI.enabled = enabled;
                 }
                 Text(new Rect(x,y+396,338,26), "Скопируйте вещь и смените комплект", _hint, Muted);

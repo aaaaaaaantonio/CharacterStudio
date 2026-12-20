@@ -11,19 +11,17 @@ namespace Forma
         public bool Resemble(float firstWeight, uint seed)
         {
             if (Comparing || !Editing || Conversation != null) return false;
-            FaceProfile? From(int slot)
+            var first = SavedVariant(0);
+            var second = SavedVariant(1);
+            var b = second == null ? null : Candidate(second, Index);
+            if (second != null && b == null) return false;
+            if (first == null)
             {
-                var item = SavedVariant(slot);
-                var result = Avatar.Profile(options[Index]);
-                return item != null && item.Apply(result, ModelId) ? result : null;
-            }
-            var a = From(0);
-            var b = From(1);
-            if (a == null)
-            {
+                if (!Available(Index,Face)) return false;
                 Remember(0);
-                a = From(0);
+                first = SavedVariant(0);
             }
+            var a = first == null ? null : Candidate(first,Index);
             if (a == null) return false;
             FamilyTraits.GeneratePinned(Face, a, b, firstWeight, seed, Variation);
             FamilyNotice = (b == null ? "По A" : "По A и B") + "    ·    вариант " + seed;

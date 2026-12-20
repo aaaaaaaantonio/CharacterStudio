@@ -58,3 +58,45 @@ $threw=$false
 try {[void]$session.TryFinish('Cancelled')} catch {$threw=$true}
 if (!$threw -or !$session.IsFinished -or $session.TryFinish('Cancelled')) {throw 'host retried a throwing callback'}
 'CS20_SESSION_OK create edit snapshots callbacks invalid repeated throw'
+
+$profile.Commit()
+$profile.SetRgb('Hair',0xFFFFFF)
+if (!$profile.Undo()) {throw 'fixture undo'}
+$original=[Forma.StudioLook]::Capture($profile,'one','Unchanged')
+$before=ConvertTo-Json $original -Depth 9 -Compress
+$session=[Forma.StudioSession]::new($original,$handler)
+$count=$events.Count
+if ($session.Initial.Apply($profile,'incompatible') -or $profile.CanUndo -or !$profile.CanRedo -or
+    !$session.TryFinish('Cancelled') -or $events.Count -ne $count+1 -or $events[-1].Look -ne $null -or
+    $events[-1].Outcome.ToString() -cne 'Cancelled' -or $session.TryFinish('Applied',$original) -or
+    (ConvertTo-Json $original -Depth 9 -Compress) -cne $before -or !$profile.Redo() -or
+    $profile.Rgb('Hair') -ne 0xFFFFFF) {throw 'incompatible model changed user data'}
+'M02_SESSION_OK incompatible cancel once redo'
+foreach ($fault in 'duplicateField','duplicateGroup','badGroupVersion','oversize','tooMany','tooManyFields') {
+    $bad=[Forma.StudioLook]::Capture($profile,'one','Invalid')
+    switch ($fault) {
+        'duplicateField' {$bad.extensions[0].fields[0].id=$bad.shape[0].id}
+        'duplicateGroup' {$bad.extensions+=@($bad.extensions[0])}
+        'badGroupVersion' {$bad.extensions[0].version=2}
+        'oversize' {$bad.shape=@($bad.shape[0])*257}
+        'tooMany' {$bad.extensions=@($bad.extensions[0])*33}
+        'tooManyFields' {$bad.extensions[0].fields=@($bad.shape[0])*257}
+    }
+    $session=[Forma.StudioSession]::new($null,$handler)
+    if ($session.TryFinish('Applied',$bad) -or !$session.TryFinish('InvalidLook')) {throw "malformed snapshot $fault"}
+}
+'M02_LIMITS_OK headers arrays unique field IDs version'
+$profile.Control('rightNoseWing').Value=.78
+foreach ($fault in 'single','range','swappedId','misplaced') {
+    $bad=[Forma.StudioLook]::Capture($profile,'one','Invalid')
+    $pair=$bad.extensions | Where-Object id -ceq 'noseWings'
+    switch ($fault) {
+        'single' {$pair.fields=@($pair.fields[0])}
+        'range' {$pair.fields[0].value=-.1}
+        'swappedId' {$pair.fields[0].id='otherWing'}
+        'misplaced' {$pair.id='wrongSection'}
+    }
+    $session=[Forma.StudioSession]::new($null,$handler)
+    if ($session.TryFinish('Applied',$bad) -or !$session.TryFinish('InvalidLook')) {throw "accepted invalid wing $fault"}
+}
+'M02_PAIR_OK snapshot refuses malformed wings'

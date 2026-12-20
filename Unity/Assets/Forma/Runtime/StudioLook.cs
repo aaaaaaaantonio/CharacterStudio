@@ -9,6 +9,8 @@ namespace Forma
     [Serializable]
     public sealed class StudioLook
     {
+        public const int MaxBytes = 128 * 1024;
+        public const int MaxFields = 256, MaxExtensions = 32;
         [Serializable]
         public sealed class Field
         {
@@ -36,13 +38,31 @@ namespace Forma
         private static readonly string[] Hair = { "base", "graphite", "chocolate", "chestnut", "copper", "ashbrown", "wheat", "ash" };
         private static readonly string[] Eyes = { "base", "brown", "amber", "hazel", "green", "grey", "blue", "navy" };
 
+        private static string Encode(FaceProfile profile, ToneChannel channel, string[]? ids = null)
+        {
+            int tone = profile.BaseTone(channel);
+            return tone >= FaceProfile.FirstRgb ? "#" + (tone - FaceProfile.FirstRgb).ToString("X6") :
+                ids != null ? ids[tone] : "base";
+        }
+
+        private static int DecodeTone(string? code, string[]? ids = null)
+        {
+            if (code != null && code.Length == 7 && code[0] == '#' &&
+                int.TryParse(code.Substring(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
+                return FaceProfile.FirstRgb + rgb;
+            if (ids != null) return Array.IndexOf(ids, code);
+            return code == "base" ? 0 : -1;
+        }
+
+        internal static string DyeCode(FaceProfile profile, ToneChannel channel) =>
+            Encode(profile, channel, channel == ToneChannel.Hair ? Hair : null);
+
+        internal static int DyeTone(string code, ToneChannel channel) =>
+            DecodeTone(code, channel == ToneChannel.Hair ? Hair : null);
+
         public static StudioLook Capture(FaceProfile profile, string model, string title)
         {
-            string Code(ToneChannel channel, string[]? ids = null)
-            {
-                int rgb = profile.BaseTone(channel) - FaceProfile.FirstRgb;
-                return rgb >= 0 ? "#" + rgb.ToString("X6") : ids != null ? ids[profile.Tone(channel)] : "base";
-            }
+            string Code(ToneChannel channel, string[]? ids = null) => Encode(profile, channel, ids);
             var result = new StudioLook
             {
                 version = profile.Has("hairLength") ? 3 : 2, title = title.Trim(), model = model,
@@ -70,6 +90,8 @@ namespace Forma
                 fields.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
                 return fields.ToArray();
             }
+            if (groups.TryGetValue(StudioSettings.NoseSection, out var wings) && wings.TrueForAll(f => f.value == .5f))
+                groups.Remove(StudioSettings.NoseSection);
             result.shape = Sorted(core);
             if (groups.Count > 0)
             {
@@ -82,25 +104,33 @@ namespace Forma
             return result;
         }
 
-        internal static bool ValidModelId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 128;
+        internal static bool ValidModelId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 128 &&
+            id == id.Trim() && !Array.Exists(id.ToCharArray(), char.IsControl);
         public bool ValidHeader => version >= 1 && version <= 4 && ValidModelId(model) &&
             !string.IsNullOrWhiteSpace(title) && title.Length <= 32 && !Array.Exists(title.ToCharArray(), char.IsControl) &&
-            shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536 &&
-            (extensions == null || extensions.Length == 0 || version == 4 && extensions.Length <= 32);
+            shape != null && shape.Length <= MaxFields && thumbnail != null && thumbnail.Length <= 65536 &&
+            (extensions == null || extensions.Length == 0 || version == 4 && extensions.Length <= MaxExtensions);
 
         // Ограничиваем размер до выделения массивов. Проверку набора черт и доступности
         // предметов выполняет приёмник после выбора конкретной модели.
         internal StudioLook? Snapshot()
         {
             if (!ValidHeader) return null;
-            static Field[]? CopyFields(Field[]? source)
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            Field[]? CopyFields(Field[]? source, string section = "")
             {
-                if (source == null || source.Length > 256) return null;
+                if (source == null || source.Length > MaxFields) return null;
+                bool wings = section == StudioSettings.NoseSection;
+                if (wings && source.Length != 2) return null;
                 var copy = new Field[source.Length];
                 for (int i = 0; i < source.Length; i++)
                 {
                     var item = source[i];
-                    if (item == null || string.IsNullOrEmpty(item.id) || !float.IsFinite(item.value)) return null;
+                    if (item == null || string.IsNullOrEmpty(item.id) || !float.IsFinite(item.value) ||
+                        !ids.Add(item.id)) return null;
+                    // При записи ячейки нет модели. Проверяем состав пары и шкалу до замены файла.
+                    if (wings != (item.id is "leftNoseWing" or "rightNoseWing") ||
+                        wings && (item.value < 0 || item.value > 1)) return null;
                     copy[i] = new Field { id = item.id, value = item.value };
                 }
                 return copy;
@@ -111,12 +141,14 @@ namespace Forma
             var result = (StudioLook)MemberwiseClone();
             result.shape = core;
             if (extensions == null) return result;
+            var sections = new HashSet<string>(StringComparer.Ordinal);
             result.extensions = new Extension[extensions.Length];
             for (int i = 0; i < extensions.Length; i++)
             {
                 var group = extensions[i];
-                if (group == null || string.IsNullOrEmpty(group.id)) return null;
-                var data = CopyFields(group.fields);
+                if (group == null || string.IsNullOrEmpty(group.id) || group.version != 1 || !sections.Add(group.id))
+                    return null;
+                var data = CopyFields(group.fields, group.id);
                 if (data == null || data.Length == 0) return null;
                 result.extensions[i] = new Extension { id = group.id, version = group.version, fields = data };
             }
@@ -133,7 +165,7 @@ namespace Forma
 
             bool ReadFields(Field[] fields, string section)
             {
-                if (fields == null || fields.Length > expected.Count) return false;
+                if (fields == null || fields.Length > MaxFields || fields.Length > expected.Count) return false;
                 foreach (var field in fields)
                 {
                     if (field == null || string.IsNullOrEmpty(field.id) || !float.IsFinite(field.value) ||
@@ -172,11 +204,8 @@ namespace Forma
             if (!TryRead(profile, values)) return false;
             int Decode(string? code, string[]? ids = null)
             {
-                if (code != null && code.Length == 7 && code[0] == '#' &&
-                    int.TryParse(code.Substring(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb))
-                    return FaceProfile.FirstRgb + rgb;
-                if (ids != null) return Array.IndexOf(ids, code);
-                return version == 1 || code == "base" ? 0 : -1;
+                int tone = DecodeTone(code, ids);
+                return version == 1 && ids == null && tone < 0 ? 0 : tone;
             }
             int[] tones = { Decode(skin, Skin), Decode(hair, Hair), Decode(eyes, Eyes), Decode(rightEye),
                 Decode(lips), Decode(shadow), Decode(blush), Decode(roots), Decode(tips), Decode(brows),

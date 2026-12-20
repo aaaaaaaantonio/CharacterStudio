@@ -247,6 +247,7 @@ $target.SetRgb('Roots',0)
 $target.SetRgb('Tips',0xFFFFFF)
 $target.Control('rootEnd').Value=.21
 $target.Control('tipStart').Value=.93
+$target.Control('hairShine').Value=.91
 $target.Control('linkBeard').Value=1
 $target.Control('hairStyle').Value=.25
 $doc=[Forma.StudioLook]::Capture($target,'human','Dye')
@@ -257,6 +258,7 @@ $receiver=[Forma.FaceProfile]::new($dna)
 [Forma.Outfit]::Attach($receiver,$false)
 $receiver.Control('hairStyle').Value=.875
 $receiver.Control('curlStrength').Value=.6
+$receiver.Control('hairShine').Value=.15
 $receiver.SetRgb('Brows',0x351514)
 $receiver.Commit()
 if (!$doc.Apply($target,'human')) {throw 'read saved dye'}
@@ -264,6 +266,7 @@ if (![Forma.StudioSettings]::CopyHairDye($target,$receiver) -or
     $receiver.Rgb('Hair') -ne 0x0311AA -or $receiver.Rgb('Roots') -ne 0 -or $receiver.Rgb('Tips') -ne 0xFFFFFF -or
     $receiver.Read('rootEnd') -ne [single]0.21 -or $receiver.Read('tipStart') -ne [single]0.93 -or
     $receiver.Read('hairStyle') -ne .875 -or $receiver.Read('curlStrength') -ne [single]0.6 -or
+    $receiver.Read('hairShine') -ne [single]0.15 -or
     $receiver.Read('linkBeard') -ne 0 -or $receiver.Rgb('Brows') -ne 0x351514) {throw 'selective hair dye'}
 if (!$receiver.Undo() -or $receiver.CanUndo -or $receiver.Rgb('Hair') -eq 0x0311AA) {throw 'one dye action'}
 if (!$doc.Apply($target,'human') -or $target.Read('linkBeard') -ne 1 -or $target.Read('hairStyle') -ne .25) {throw 'full hair load'}
@@ -275,3 +278,64 @@ if ($receiver.Read('linkBrows') -ne 0 -or !$receiver.Undo() -or $receiver.Read('
     $receiver.Rgb('Brows') -ne 0x351514) {throw 'manual brow unlinks in one action'}
 'STUDIO_DYE_OK transitions links RGB lossless partial undo'
 'STUDIO_LOOK_OK fields ids partial invalid rollback local nose'
+
+# Независимый пример v4 со скрытой поддёвкой и несвязанными RGB.
+$target.Cancel()
+[void][Forma.OutfitSet]::Select($target,3)
+[Forma.Outfit]::Set($target,2)
+if (![Forma.Outfit]::Pick($target,'inner',1)) {throw 'fixture inner'}
+[void][Forma.OutfitSet]::Select($target,0)
+$target.SetRgb('Hair',0x0311AA)
+$target.SetRgb('Roots',0)
+$target.SetRgb('Tips',0xFFFFFF)
+[Forma.StudioSettings]::SetRest($target,.31,.62,.74)
+$hidden=[Forma.StudioLook]::Capture($target,'human','Hidden')
+$target.Cancel()
+if (!$hidden.Apply($target,'human') -or [Forma.OutfitSet]::Active($target) -ne 0 -or
+    [Forma.OutfitSet]::Item($target,3,'inner') -ne 1 -or $target.Read('restEyes') -ne [single]0.62 -or
+    $target.Rgb('Roots') -ne 0 -or $target.Rgb('Tips') -ne 0xFFFFFF -or !$target.Undo()) {throw 'hidden v4 roundtrip'}
+foreach ($fault in 'unknown','duplicate','version','model','conflict') {
+    if (!$target.Redo()) {throw 'missing redo'}
+    $bad=[Forma.StudioLook]::Capture($target,'human','Hidden')
+    if (!$target.Undo()) {throw 'missing undo'}
+    $part=($bad.extensions | Where-Object id -ceq 'outfits').fields
+    $inner=$part | Where-Object id -ceq 'outfit3_inner'
+    switch ($fault) {
+        'unknown' { $inner.id='missing' }
+        'duplicate' { $inner.id='outfit3_top' }
+        'version' { $bad.version=5 }
+        'model' { $bad.model='absent' }
+        'conflict' { ($part | Where-Object id -ceq 'outfit3_top').value=.125 }
+    }
+    if ($bad.Apply($target,'human',4) -or $target.CanUndo -or !$target.CanRedo -or
+        $target.Rgb('Hair') -ne -1) {throw "partial load mutated draft $fault"}
+}
+if (!$target.Redo() -or $target.Rgb('Hair') -ne 0x0311AA) {throw 'rollback lost redo'}
+'M02_LOOK_OK v1-v4 hidden unknown duplicate version model conflict redo'
+
+$palette=[Forma.HairDyeRecipe]::Capture($target)
+$target.Cancel()
+$receiver.Commit()
+if ($palette.hair -cne '#0311AA' -or $palette.roots -cne '#000000' -or $palette.tips -cne '#FFFFFF' -or
+    !$palette.Apply($receiver) -or $receiver.Rgb('Hair') -ne 0x0311AA -or $receiver.Read('hairStyle') -ne .875 -or
+    $receiver.Read('hairShine') -ne [single]0.15 -or !$receiver.Undo() -or $receiver.CanUndo) {throw 'independent recipe'}
+foreach ($fault in 'version','rootEnd','tipStart','tipLight','rootShade','color','badRoot','empty') {
+    $bad=[Forma.HairDyeRecipe]@{version=1; hair='#0311AA'; roots='base'; tips='#FFFFFF'
+        rootShade=.5; tipLight=.5; rootEnd=.21; tipStart=.93}
+    switch ($fault) {
+        'version' {$bad.version=0}
+        'rootEnd' {$bad.rootEnd=[float]::NaN}
+        'tipStart' {$bad.tipStart=1.1}
+        'tipLight' {$bad.tipLight=-1}
+        'rootShade' {$bad.rootShade=[float]::PositiveInfinity}
+        'color' {$bad.hair='not-a-color'}
+        'badRoot' {$bad.roots='copper'}
+        'empty' {$bad.tips=$null}
+    }
+    if ($bad.Apply($receiver) -or $receiver.CanUndo -or !$receiver.CanRedo) {throw "bad palette $fault"}
+}
+if (!$receiver.Redo() -or $receiver.Rgb('Hair') -ne 0x0311AA) {throw 'corruption broke palette redo'}
+$target.SetTone('Hair',3)
+if (![Forma.HairDyeRecipe]::Capture($target).Apply($receiver) -or $receiver.Tone('Hair') -ne 3 -or
+    $receiver.Rgb('Roots') -ne -1) {throw 'named hair or base'}
+'M02_PALETTE_OK standalone RGB named base selective rollback redo'
