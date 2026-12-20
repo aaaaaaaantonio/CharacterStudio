@@ -56,4 +56,152 @@ if (!$face.Undo() -or $face.Read('bridge') -ne [single]0.39 -or $face.Read('tipL
     $face.Read('nosePronounced') -ne [single]0.42) {throw 'one undo for nose'}
 Test-UnaffectedDetails
 if (!$face.Undo() -or [CharacterStudio.Outfit]::Index($face,'hairStyle') -ne 0) {throw 'independent haircut undo'}
+# Собственные данные прежних версий. Состав и границы не зависят от Capture или Attach.
+$faceKeys = [ordered]@{
+    '0.23'='headWidth jawsSize jawsPosition chinSize chinPosition chinPronounced cheekWidth eyeSpacing noseWidth nosePronounced mouthSize foreheadSize'
+    '0.16'='mandibleSize eyeRotation noseInclination earsRotation earsPitch earsYaw'
+    '0.17'='cheekPronounced eyeSize noseSize earsPosition'
+    '0.14'='cheekSize lowCheekPosition EyePosition noseCurve'
+    '0.50'='cheekHeight'
+    '0.11'='lowCheekPronounced'
+    '0.20'='BrowPosition lipsSize'
+    '0.15'='nosePosition'
+    '0.18'='foreheadPosition'
+    '0.19'='earsSize'
+}
+$extraKeys = [ordered]@{
+    '0.50'='bridge tipLift lipBow chinTaper outerLids highCheek leftBrow rightBrow leftCorner rightCorner leftCheek rightCheek warmth lightness matte freckles blemish lipColor lipPigment blush eyeShadow liner rightIris irisRing irisFibre catchLight roots tips hairShine browAngle lash scar spot decal decalX decalY decalSize posture idle walk expressive response pitch age'
+    '0.16'='height legsSize lowerWeight armWidth'
+    '0.12'='neckThickness legSeparation forearmLength'
+    '0.13'='waist handsSize'
+    '0.20'='upperMuscle'
+    '0.18'='lowerMuscle'
+    '0.17'='upperWeight'
+    '0.14'='belly'
+    '0.15'='armLength forearmWidth'
+    '0.11'='feetSize'
+}
+$lengthKeys='hairLength','frontLength','sideLength','backLength'
+$slotLimits=[ordered]@{hairStyle=8; top=3; bottom=3; shoes=2; wrist=2; beard=5}
+$oldColors='skin','hair','eyes','rightEye','lips','shadow','blush','roots','tips','brows','top','bottom','shoes','accessory'
+$neutral=[System.Collections.Generic.Dictionary[string,single]]::new()
+foreach ($names in $faceKeys.Values) {
+    foreach ($key in $names.Split(' ')) { $neutral[$key.Replace('cheekHeight','cheekPosition')]=.5 }
+}
+
+function New-PreviousLook([int]$version,[bool]$beard) {
+    $look=[CharacterStudio.StudioLook]::new()
+    $look.version=$version
+    $look.title='Synthetic'
+    $look.model='human'
+    $channels=if($version -eq 1){3}else{14}
+    for($i=0;$i -lt $channels;$i++) { $look.($oldColors[$i])='#'+(0x040810+$i).ToString('X6') }
+    $values=[ordered]@{}
+    foreach ($names in $faceKeys.Values) { foreach ($key in $names.Split(' ')) { $values[$key]=.5 } }
+    $values['noseWidth']=.61
+    if ($version -ge 2) {
+        foreach ($names in $extraKeys.Values) { foreach ($key in $names.Split(' ')) { $values[$key]=.5 } }
+        $values['freckles']=.66
+        foreach ($key in $slotLimits.Keys) {
+            if ($key -ne 'beard' -or $beard) { $values[$key]=.125 }
+        }
+    }
+    if ($version -ge 3) { foreach ($key in $lengthKeys) { $values[$key]=.85 } }
+    $look.shape=foreach ($pair in $values.GetEnumerator()) {
+        [CharacterStudio.StudioLook+Field]@{ id=$pair.Key; value=$pair.Value }
+    }
+    return $look
+}
+
+foreach ($beard in $false,$true) {
+    $target=[CharacterStudio.FaceProfile]::new($neutral)
+    [CharacterStudio.StudioSettings]::Attach($target)
+    [CharacterStudio.Outfit]::Attach($target,$beard)
+    foreach ($set in $faceKeys,$extraKeys,@{'0.50'=($lengthKeys -join ' ')}) {
+        foreach ($range in $set.GetEnumerator()) {
+            foreach ($key in $range.Value.Split(' ')) {
+                $d=$target.Control($key)
+                if ([Math]::Abs($d.Min-(.5-[double]$range.Key)) -gt .000001 -or
+                    [Math]::Abs($d.Max-(.5+[double]$range.Key)) -gt .000001 -or $d.Steps) {throw "limits $key"}
+            }
+        }
+    }
+    foreach ($key in $slotLimits.Keys) {
+        if (!$beard -and $key -eq 'beard') { if ($target.Has($key)) {throw 'unexpected beard'}; continue }
+        $d=$target.Control($key)
+        if ($d.Min -ne 0 -or $d.Max -ne ($slotLimits[$key]/8) -or $d.Steps -ne 8) {throw "slot limits $key"}
+    }
+    foreach ($v in 3,2,1) {
+        $old=New-PreviousLook $v $beard
+        $target.Control('frontLength').Value=.21
+        if ($target.Has('leftPupil')) { $target.Control('leftPupil').Value=.33 }
+        if (!$old.Apply($target,'human') -or $target.Read('noseWidth') -ne [single]0.61) {throw "read v$v beard $beard"}
+        foreach ($item in $old.shape) { if ($target.Read($item.id) -ne $item.value) {throw "v$v changed $($item.id)"} }
+        if (($v -lt 3 -and $target.Read('frontLength') -ne .5) -or
+            ($target.Has('leftPupil') -and $target.Read('leftPupil') -ne .5)) {throw "defaults v$v"}
+        for($i=0;$i -lt 14;$i++) {
+            $expected=if($v -eq 1 -and $i -ge 3){-1}else{0x040810+$i}
+            if($target.Rgb([CharacterStudio.ToneChannel]$i) -ne $expected) {throw "v$v RGB $i"}
+        }
+        if (!$target.Undo() -or $target.CanUndo -or $target.Read('frontLength') -ne [single]0.21) {throw "one undo v$v"}
+        foreach ($fault in 'duplicate','nan','version','short','replace') {
+            $bad=New-PreviousLook $v $beard
+            switch ($fault) {
+                'duplicate' {$bad.shape[0].id=$bad.shape[1].id}
+                'nan' {$bad.shape[1].value=[float]::NaN}
+                'version' {$bad.version=1000}
+                'short' {$bad.shape=$bad.shape[1..($bad.shape.Length-1)]}
+                'replace' {$bad.shape[0].id=if ($v -eq 2) {'sideLength'} else {'leftPupil'}}
+            }
+            if ($bad.Apply($target,'human',4) -or $target.CanUndo -or !$target.CanRedo -or
+                $target.Read('noseWidth') -ne .5 -or $target.Rgb('Skin') -ne -1) {throw "rollback v$v $fault"}
+        }
+        Write-Output "STUDIO_LEGACY_OK v$v beard=$beard keys=$($old.shape.Length) RGB=14"
+    }
+    $short=New-PreviousLook 3 $beard
+    $short.shape=@($short.shape | Where-Object id -NotIn $lengthKeys)
+    if ($short.Apply($target,'human')) {throw 'incomplete v3'}
+    if (!(New-PreviousLook 3 $beard).Apply($target,'human') -or !(New-PreviousLook 2 $beard).Apply($target,'human') -or
+        $target.Read('hairLength') -ne .5 -or $target.Read('freckles') -ne [single]0.66 -or
+        !$target.Undo() -or $target.Read('backLength') -ne [single]0.85) {throw 'v2 migration undo'}
+    if ((New-PreviousLook 3 (!$beard)).Apply($target,'human')) {throw 'wrong beard schema'}
+}
+# v4 сохраняет набор v3 и добавляет только целые группы, привязанные к модели.
+$target.Cancel()
+$early=New-PreviousLook 3 $true
+$early.version=4
+if (!$early.Apply($target,'human') -or !$target.Undo()) {throw 'v4 without optional sections'}
+if (!$target.Has('leftPupil')) { throw 'missing eye extension' }
+$target.Control('leftPupil').Value=.76
+$target.Control('rightLash').Value=.25
+$target.Commit()
+$eyeDoc=[CharacterStudio.StudioLook]::Capture($target,'human','Separate eyes')
+$eyes=@($eyeDoc.extensions | Where-Object id -CEQ 'eyes')
+if ($eyeDoc.version -ne 4 -or $eyes.Count -ne 1 -or $eyes[0].version -ne 1 -or $eyes[0].fields.Length -ne 8 -or
+    $eyeDoc.shape.Length -ne 103 -or $eyeDoc.shape.id -contains 'leftPupil') {throw 'bad v4 layout'}
+if (!$early.Apply($target,'human',3) -or $target.Read('leftPupil') -ne .5 -or $target.Read('rightLash') -ne .5 -or
+    !$target.Undo() -or $target.Read('leftPupil') -ne [single]0.76 -or $target.Read('rightLash') -ne .25) {throw 'neutral missing v4 group'}
+foreach ($fault in 'unknown','version','duplicate','null','empty','missing','repeated','base','range','nan','v3') {
+    $bad=[CharacterStudio.StudioLook]::Capture($target,'human','Broken')
+    $bad.shape[0].value=.52
+    $block=$bad.extensions[0]
+    switch ($fault) {
+        'unknown' { $block.id='other' }
+        'version' { $block.version=2 }
+        'duplicate' { $bad.extensions=@($block,$block) }
+        'null' { $bad.extensions[0]=$null }
+        'empty' { $block.fields=@() }
+        'missing' { $block.fields=$block.fields[0..6] }
+        'repeated' { $block.fields[0].id=$block.fields[1].id }
+        'base' { $block.fields[0].id='headWidth' }
+        'range' { $block.fields[0].value=1.5 }
+        'nan' { $block.fields[0].value=[float]::NaN }
+        'v3' { $bad.version=3 }
+    }
+    if ($bad.Apply($target,'human',4) -or $target.CanUndo -or !$target.CanRedo -or
+        $target.Read('leftPupil') -ne [single]0.76 -or $target.Rgb('Skin') -ne -1) {throw "accepted bad group $fault"}
+}
+if (!$target.Redo() -or !$eyeDoc.Apply($target,'human') -or $target.Read('rightLash') -ne .25 -or
+    $target.Read('leftPupil') -ne [single]0.76) {throw 'v4 roundtrip'}
+'STUDIO_LOOK_V4_OK legacy 6 optional eyes rollback'
 'STUDIO_LOOK_OK fields ids partial invalid rollback local nose'

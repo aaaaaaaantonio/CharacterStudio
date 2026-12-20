@@ -6,6 +6,14 @@ namespace CharacterStudio
     {
         public const int Contour = 9, Asymmetry = 10, Skin = 11, Makeup = 12, Iris = 13, Hair = 14, Marks = 15;
 
+        public static FaceDraft? Partner(FaceProfile face, FaceProfile.Trait trait)
+        {
+            if (trait.Group != Asymmetry && trait.Extension != "eyes") return null;
+            string partner = trait.Id.StartsWith("left", System.StringComparison.Ordinal)
+                ? "right" + trait.Id.Substring(4) : "left" + trait.Id.Substring(5);
+            return face.Has(partner) ? face.Control(partner) : null;
+        }
+
         public static void ClearMakeup(FaceProfile profile)
         {
             profile.EndEdit();
@@ -91,6 +99,15 @@ namespace CharacterStudio
             Define(Movement, "response", "Темп реакции");
             Define(Movement, "pitch", "Высота голоса");
             Define(Age, "age", "Зрелость лица", 0);
+            void Pair(string key, string label)
+            {
+                profile.Define(Iris, "left" + key, label, .5f, extension: "eyes");
+                profile.Define(Iris, "right" + key, label, .5f, extension: "eyes");
+            }
+            Pair("Pupil", "Размер зрачка");
+            Pair("IrisDetail", "Волокна радужки");
+            Pair("Lid", "Раскрытие века");
+            Pair("Lash", "Длина ресниц");
         }
     }
 }

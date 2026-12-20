@@ -68,15 +68,18 @@ namespace CharacterStudio
                 _upperLip = Bind("LipsSuperiorMiddle");
             }
 
-            public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth)
+            public void Apply(FaceMotion frame, float smile, ExpressionPose mood, MouthPose mouth, float lid)
             {
                 float corners = Mathf.Clamp(mood.Corners + smile + (1 - smile) * .32f * frame.Warmth, -1, 1);
                 float delight = Mathf.Max(0, corners);
                 float blink = frame.Blink;
                 _eye.Turn(frame.Pitch, frame.Yaw);
-                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow + mood.Eyes * (mood.Eyes > 0 ? 6.4f : 2f), -25.6f, blink));
+                // Отдельная форма открытого глаза затухает к моменту смыкания век.
+                float aperture = lid * (1 - blink);
+                _upper.Turn(Mathf.Lerp(.54f * frame.Pitch + frame.Brow + mood.Eyes * (mood.Eyes > 0 ? 6.4f : 2f), -25.6f, blink)
+                    + 11.6f * aperture);
                 _upper.Move(-.00068f * blink, 0, .00038f * blink);
-                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight - 2.45f * mood.Eyes, 11.4f, blink));
+                _lower.Turn(Mathf.Lerp(.21f * frame.Pitch + 3f * delight - 2.45f * mood.Eyes, 11.4f, blink) - 3.2f * aperture);
 
                 float lift = (.0026f - _sign * .00065f) * frame.Brow;
                 _inner.Move(.64f * lift + .0072f * mood.Inner, -_sign * .0043f * mood.Furrow);
@@ -100,6 +103,13 @@ namespace CharacterStudio
         private Vector3 _eyeCenter;
         private readonly Transform _headBone;
         private Vector3 _lidUp;
+        private float _leftLid, _rightLid;
+
+        internal void Lids(FaceProfile profile, bool original)
+        {
+            _leftLid = profile.Has("leftLid") ? profile.Read("leftLid", original) - .5f : 0;
+            _rightLid = profile.Has("rightLid") ? profile.Read("rightLid", original) - .5f : 0;
+        }
         internal event System.Action<Vector3, float, Vector3, Vector3>? LidPose;
         public Vector3 CurrentEyes => (_left.Eye + _right.Eye) * .5f;
         public Vector3 EyeCenter => _root.TransformPoint(_eyeCenter);
@@ -139,8 +149,8 @@ namespace CharacterStudio
             _jaw.Turn(-7.3f * opening);
             _upperLip.Move(.0016f * opening, 0, .0026f * round);
             _lowerLip.Move(-.0012f * opening, 0, .0025f * round);
-            _left.Apply(frame, weight, mood, mouth);
-            _right.Apply(frame, weight, mood, mouth);
+            _left.Apply(frame, weight, mood, mouth, _leftLid);
+            _right.Apply(frame, weight, mood, mouth, _rightLid);
             LidPose?.Invoke(_headBone.TransformDirection(_lidUp), Mathf.Clamp01(frame.Blink), _left.Eye, _right.Eye);
         }
 

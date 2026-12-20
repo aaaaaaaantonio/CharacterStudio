@@ -10,7 +10,7 @@ namespace CharacterStudio
         private static readonly string[] Groups = { "Овал", "Подбородок", "Скулы", "Глаза", "Нос", "Губы", "Лоб", "Уши", "Цвета" };
         private static readonly string[] Channels = { "Кожа", "Волосы", "Глаза", "Одежда" };
         private Vector2 _press;
-        private float _initialYaw, _thumbStart, _pressX;
+        private float _initialYaw, _thumbStart, _pairedStart, _pressX;
         private bool _grabbedThumb;
         private int _pickedGroup = -1;
         private Vector2 _pickedAt;
@@ -512,6 +512,7 @@ namespace CharacterStudio
                 face.BeginEdit();
                 _pressX = e.mousePosition.x;
                 _thumbStart = d.Value;
+                _pairedStart = Mirror(face, trait)?.Value ?? 0;
                 float centerX = x + 9 + 320 * Mathf.InverseLerp(d.Min, d.Max, _thumbStart);
                 _grabbedThumb = Mathf.Abs(centerX - _pressX) <= 9;
                 GUIUtility.hotControl = id;
@@ -523,7 +524,8 @@ namespace CharacterStudio
                 d.Value = _grabbedThumb
                     ? _thumbStart + (e.mousePosition.x - _pressX) * (d.Max - d.Min) / 320
                     : Mathf.Lerp(d.Min, d.Max, Mathf.InverseLerp(x + 9, x + 329, e.mousePosition.x));
-                if (Mirror(face, trait) is FaceDraft other) other.Value = d.Value;
+                if (Mirror(face, trait) is FaceDraft other)
+                    other.Value = _grabbedThumb && d.Value == _thumbStart ? _pairedStart : d.Value;
                 if (e.type == EventType.MouseUp)
                 {
                     GUIUtility.hotControl = 0;

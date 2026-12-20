@@ -47,9 +47,18 @@ namespace CharacterStudio
 
         public bool IsBrow(Renderer renderer, int slot) => _brows.Contains((renderer, slot));
 
-        public void SetDensity(float value)
+        public void SetLashes(float density, float left, float right)
         {
-            if (_lashes != null) _lashes.SetFloat("_Density", Mathf.Clamp01(value));
+            if (_lashes == null) return;
+            _lashes.SetFloat("_Density", Mathf.Clamp01(density));
+            _lashes.SetVector("_Lengths", new Vector4(left, right, 0, 0));
+        }
+
+        public void LashCenters(Vector3 left, Vector3 right)
+        {
+            if (_lashes == null) return;
+            _lashes.SetVector("_LeftEye", left);
+            _lashes.SetVector("_RightEye", right);
         }
 
         private enum Part : byte { Hair, Beard, Brow, Lash }

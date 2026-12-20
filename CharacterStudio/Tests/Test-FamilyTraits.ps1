@@ -34,14 +34,18 @@ if ($dest.Read('noseWidth') -ne $x -or $dest.Rgb('Skin') -ne 0x0312A0) {throw 'p
 $pins=[CharacterStudio.FaceVariation]::new()
 $a.SetRgb('Hair',0x375261)
 $a.SetRgb('Eyes',0x2F4858)
+$a.Control('leftPupil').Value=.87
+$a.Control('rightLid').Value=.64
 $a.Control('height').Value=.75
 $child=New-TestFace
 foreach ($zone in 3,9,12) { $pins.Toggle($zone) }
 [CharacterStudio.FamilyTraits]::GeneratePinned($child,$a,$null,1,1,$pins)
 if ($child.Read('height') -le .65 -or $child.Rgb('Skin') -ne -1 -or $child.Rgb('Hair') -ne -1 -or $child.Rgb('Eyes') -ne -1) {throw 'independent skin hair eye pins'}
+if ($child.Read('leftPupil') -ne .5 -or $child.Read('rightLid') -ne .5) {throw 'eye extensions moved while pinned'}
 if (!$child.Undo()) {throw 'undo pinned'}
 foreach ($zone in 3,9,12,14) { $pins.Toggle($zone) }
 [CharacterStudio.FamilyTraits]::GeneratePinned($child,$a,$null,1,1,$pins)
+if ($child.Read('leftPupil') -lt .82 -or $child.Read('rightLid') -lt .59) {throw 'unlocked eyes missing'}
 if ($child.Read('height') -ne .5 -or $child.Rgb('Skin') -ne 0x0312A0 -or $child.Rgb('Hair') -ne 0x375261 -or $child.Rgb('Eyes') -ne 0x2F4858) {throw 'independent figure pin'}
 [CharacterStudio.FamilyTraits]::Generate($child,$a,$null,1,1,512)
 if ($child.Read('height') -ne .5) {throw 'legacy figure pin'}

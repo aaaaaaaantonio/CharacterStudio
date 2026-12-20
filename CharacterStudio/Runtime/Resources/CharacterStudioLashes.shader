@@ -1,6 +1,10 @@
 Shader "Hidden/CharacterStudio/Lashes"
 {
-    Properties { _Density("Fullness", Range(0,1)) = 0 }
+    Properties
+    {
+        _Density("Fullness", Range(0,1)) = 0
+        _Lengths("Left and right length offsets", Vector) = (0,0,0,0)
+    }
     SubShader
     {
         Tags { "Queue"="Transparent+1" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
@@ -17,16 +21,20 @@ Shader "Hidden/CharacterStudio/Lashes"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Density;
+                float4 _LeftEye, _RightEye, _Lengths;
             CBUFFER_END
 
             struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; };
-            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float reach : TEXCOORD1; };
 
             Output Vert(Input v)
             {
                 Output o;
                 o.position = TransformObjectToHClip(v.vertex.xyz);
                 o.uv = v.uv;
+                float3 world = TransformObjectToWorld(v.vertex.xyz);
+                float3 l = world - _LeftEye.xyz, r = world - _RightEye.xyz;
+                o.reach = 1 + .82 * (dot(l,l) < dot(r,r) ? _Lengths.x : _Lengths.y);
                 return o;
             }
 
@@ -63,13 +71,15 @@ Shader "Hidden/CharacterStudio/Lashes"
                 float t = saturate((i.uv.y-root)/max(.08,end-root));
                 float x = (u-.17*(1-t)) / (.66+.34*t);
                 float spread = smoothstep(.014,.19,x)*(1-smoothstep(.88,1.02,x));
-                float y = t / ((.41+.65*spread+.16*_Density)*lerp(.83,1,upper));
+                float y = t / ((.41+.65*spread+.16*_Density)*lerp(.83,1,upper)*i.reach);
                 float width = lerp(.131,.282,upper) + .098*_Density;
                 float a = Fibres(x,y,lerp(34,53,upper),3.7,width);
                 float b = Fibres(x,y*1.23,lerp(29,47,upper),7.1,width*.84);
                 float base = (1-smoothstep(.04,.244+.069*_Density,t)) * lerp(.26,.81,upper);
                 float alpha = 1-(1-a)*(1-b*(.83+.17*_Density))*(1-base);
                 alpha *= spread * lerp(.45,1,upper) * (1.09+.22*_Density);
+                // Кончики длинных ресниц плавно исчезают перед краем полосы.
+                alpha *= 1 - smoothstep(1,1.35,i.reach)*smoothstep(.72,1,t);
                 half3 natural = half3(.018,.009,.006)*(.6 + .4*GetMainLight().color);
                 return half4(natural * (1-.7*_Density),saturate(alpha));
             }

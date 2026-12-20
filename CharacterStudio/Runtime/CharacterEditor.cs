@@ -307,6 +307,7 @@ namespace CharacterStudio
             StudioLighting(PortraitLightMode.Neutral);
             var player = new ConversationPlayer(lines, _preview);
             HairHidden = false;
+            GazeFixed = false;
             _fromRoom = !Editing;
             Open();
             StopSpeech();
@@ -424,6 +425,7 @@ namespace CharacterStudio
             if (Index != index)
             {
                 HairHidden = false;
+                GazeFixed = false;
                 _turnTime = -1;
                 _resetHair = true;
             }
@@ -458,6 +460,7 @@ namespace CharacterStudio
             HidePanel = PreviewPlaying = false;
             Mood = Emotion.Neutral;
             FocusPreview = false;
+            GazeFixed = false;
             DialoguePanel = false;
             _dialogue.Reset();
             foreach (var face in _faces) face.Cancel();
@@ -513,7 +516,7 @@ namespace CharacterStudio
                     target = Avatar.Root.InverseTransformDirection(interlocutor.position - Avatar.Rig.EyeCenter);
                 float elapsed = !Editing && IdlePaused ? 0 : dt * Avatar.Tempo;
                 CurrentMotion = _dialogue.Look(idle, target.x, target.y, target.z, elapsed);
-                CurrentMotion = TurnForHair(CurrentMotion, dt);
+                CurrentMotion = GazeFixed ? CurrentMotion.FixGaze() : TurnForHair(CurrentMotion, dt);
                 CurrentEmotion = _dialogue.Express(Mood, Intensity * Avatar.Expressiveness, elapsed);
                 CurrentMouth = ReadSpeech();
             }

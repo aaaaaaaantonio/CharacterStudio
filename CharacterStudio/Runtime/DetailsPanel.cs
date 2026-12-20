@@ -15,11 +15,36 @@ namespace CharacterStudio
             if (page != StudioPage.Movement || !visible) EndPair();
             if (page != StudioPage.Movement || !visible) WalkPreview = false;
             Page = visible ? page : StudioPage.Face;
+            if (Page != StudioPage.Details) GazeFixed = false;
+            else if (DetailGroup == StudioSettings.Iris) FrameEyes();
             if (Page != StudioPage.Face) Sculpting = false;
         }
 
         public bool DetailsOpen { get => Page == StudioPage.Details; set => SetPage(StudioPage.Details, value); }
-        public int DetailGroup { get; set; } = StudioSettings.Contour;
+        private int _detailGroup = StudioSettings.Contour;
+        private bool _gazeFixed;
+        public bool GazeFixed
+        {
+            get => _gazeFixed && Editing && DetailsOpen && DetailGroup == StudioSettings.Iris;
+            set => _gazeFixed = value && Editing && DetailsOpen && DetailGroup == StudioSettings.Iris;
+        }
+
+        public int DetailGroup
+        {
+            get => _detailGroup;
+            set
+            {
+                _detailGroup = value;
+                if (value != StudioSettings.Iris) GazeFixed = false;
+                else if (DetailsOpen) FrameEyes();
+            }
+        }
+
+        private void FrameEyes()
+        {
+            Group = 3;
+            Zoom = Mathf.Max(Zoom, PortraitFraming.DetailZoom);
+        }
         internal int ActiveGroup => FamilyOpen ? StudioSettings.Age : MovementOpen ? StudioSettings.Movement :
             BodyOpen ? BodyGroup : DetailsOpen ? DetailGroup : Group;
     }
@@ -30,10 +55,66 @@ namespace CharacterStudio
         private static readonly string[] DetailLabels =
             { "Контур", "Стороны", "Кожа", "Макияж", "Глаза", "Волосы", "Метки", "RGB" };
 
-        private FaceDraft? Mirror(FaceProfile face, FaceProfile.Trait trait)
+        private FaceDraft? Mirror(FaceProfile face, FaceProfile.Trait trait) =>
+            (trait.Extension == "eyes" ? _eyeSide == 0 : _linkSides) ? StudioSettings.Partner(face, trait) : null;
+
+        // Выбор стороны меняет только видимый регулятор. Синхронизация начинается с первого изменения.
+        private int _eyeSide;
+        private bool _eyeFinish;
+
+        private bool VisibleEyeField(FaceProfile.Trait trait)
         {
-            if (!_linkSides || trait.Group != StudioSettings.Asymmetry) return null;
-            return face.Control(trait.Id.StartsWith("left") ? "right" + trait.Id.Substring(4) : "left" + trait.Id.Substring(5));
+            if (_eyeFinish) return trait.Extension.Length == 0;
+            return trait.Extension == "eyes" &&
+                trait.Id.StartsWith(_eyeSide > 0 ? "right" : "left", System.StringComparison.Ordinal);
+        }
+
+        private void EyeDetails(CharacterEditor viewer, float x, float y)
+        {
+            void Switch()
+            {
+                _selected = _entry = null;
+                viewer.Face.EndEdit();
+            }
+            for (int i = -1; i <= 1; i++)
+            {
+                bool on = i == _eyeSide;
+                if (Button(new Rect(x+115*(i+1),y+184,108,33),i < 0 ? "Левый" : i > 0 ? "Правый" : "Оба",
+                    on ? Gold : Stone,Ink))
+                {
+                    Switch();
+                    _eyeSide = i;
+                    _eyeFinish = false;
+                }
+            }
+            if (Button(new Rect(x,y+224,108,33),"Форма",_eyeFinish ? Stone : Pine,_eyeFinish ? Ink : Paper))
+            {
+                Switch();
+                _eyeFinish = false;
+            }
+            if (Button(new Rect(x+115,y+224,108,33),"Отделка",_eyeFinish ? Pine : Stone,_eyeFinish ? Paper : Ink))
+            {
+                Switch();
+                _eyeFinish = true;
+            }
+            if (Button(new Rect(x+230,y+224,108,33),"Цвет RGB",Stone,Ink))
+            {
+                Switch();
+                _family = 2;
+                _target = _eyeSide > 0 ? ToneChannel.RightEye : ToneChannel.Eyes;
+                viewer.DetailsOpen = false;
+                viewer.Group = PortraitFraming.Colors;
+                return;
+            }
+            float row = y+265;
+            foreach (var t in viewer.Face.All)
+            {
+                if (t.Group != StudioSettings.Iris || !VisibleEyeField(t)) continue;
+                Slider(viewer.Face,t,x,row,viewer.Comparing);
+                row += 58;
+            }
+            if (Button(new Rect(x,y+503,338,36),viewer.GazeFixed ? "Вернуть движение взгляда" : "Зафиксировать взгляд",
+                viewer.GazeFixed ? Gold : Stone,Ink)) viewer.GazeFixed = !viewer.GazeFixed;
         }
 
         private void Details(CharacterEditor viewer, float x, float y, float bottom)
@@ -50,6 +131,11 @@ namespace CharacterStudio
                 }
             }
             int group = viewer.DetailGroup;
+            if (group == StudioSettings.Iris)
+            {
+                EyeDetails(viewer, x, y);
+                return;
+            }
             float row = y + 185;
             if (group == StudioSettings.Asymmetry)
             {

@@ -55,6 +55,7 @@ namespace CharacterStudio
             Hips = _bones["Hips"];
             Skin = avatar.GetComponentInChildren<SkinnedMeshRenderer>();
             _rig = new FaceRig(Root, _bones);
+            _rig.LidPose += (_, _, left, right) => _palette?.LashCenters(left, right);
             Body = new BodyPose(this, _bones);
         }
 
@@ -102,6 +103,7 @@ namespace CharacterStudio
             Tempo = .42f + 1.16f * face.Read("response", original);
             IdleRate = .55f + .9f * face.Read("idle", original);
             Pitch = Mathf.Pow(2, (face.Read("pitch", original) - .5f) * .8f);
+            _rig.Lids(face, original);
             Palette.Apply(face,original,hideScalp);
             if (_pigment == null)
             {

@@ -3,8 +3,10 @@ Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach ($id in 'mouthSize','headWidth','noseWidth','eyeSize') { $dna[$id]=0.5 }
 $a=[CharacterStudio.FaceProfile]::new($dna)
-$legacy=[CharacterStudio.StudioLook]::Capture($a,'human','Base')
-$legacy.version=1
+$legacy=[CharacterStudio.StudioLook]@{version=1; model='human'; title='Base'; skin='base'; hair='base'; eyes='base'}
+$legacy.shape=foreach ($key in 'mouthSize','headWidth','noseWidth','eyeSize') {
+    [CharacterStudio.StudioLook+Field]@{id=$key;value=.5}
+}
 [CharacterStudio.StudioSettings]::Attach($a)
 $b=[CharacterStudio.FaceProfile]::new($dna)
 [CharacterStudio.StudioSettings]::Attach($b)
@@ -16,7 +18,7 @@ $a.Control('rightIris').Value=1
 $a.Control('warmth').Value=.35
 $a.EndEdit()
 $doc=[CharacterStudio.StudioLook]::Capture($a,'human','Expanded')
-if ($doc.version -ne 3 -or !$doc.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.7 -or $b.Control('rightBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne [single]0.66) {throw 'separate control persistence'}
+if ($doc.version -ne 4 -or !$doc.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.7 -or $b.Control('rightBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne [single]0.66) {throw 'separate control persistence'}
 if (!$legacy.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne 0) {throw 'v1 migration'}
 if (!$b.Undo() -or $b.Control('freckles').Value -ne [single]0.66) {throw 'undo migration'}
 $lengths='hairLength','frontLength','sideLength','backLength'
@@ -26,13 +28,7 @@ $a.EndEdit()
 $long=[CharacterStudio.StudioLook]::Capture($a,'human','Long')
 if (!$long.Apply($b,'human') -or !$a.Undo() -or $a.Read('frontLength') -ne .5) {throw 'length gesture'}
 foreach ($id in $lengths) { if ($b.Read($id) -ne [single]0.85) {throw "length lost $id"} }
-$long.shape=@($long.shape | Where-Object id -NotIn $lengths)
-if ($long.Apply($b,'human')) {throw 'incomplete v3'}
-$long.version=2
-if (!$long.Apply($b,'human') -or $b.Read('hairLength') -ne .5 -or $b.Read('freckles') -ne [single]0.66) {throw 'v2 migration'}
-if (!$b.Undo() -or $b.Read('backLength') -ne [single]0.85) { throw 'migration undo' }
-$long.shape[0].id='sideLength'
-if ($long.Apply($b,'human') -or $b.Read('backLength') -ne [single]0.85) { throw 'corrupt v2' }
+# Полные образцы v2 и v3 с проверкой длин хранятся в Test-StudioLook.ps1.
 if (!$b.Undo()) {throw 'restore standard lengths'}
 $b.Commit()
 $b.Reset()
@@ -78,4 +74,31 @@ if (!$b.Undo() -or $b.Rgb('Top') -ne -1 -or $b.Rgb('Skin') -ne 0) {throw 'full R
 $bad=$false
 try { $a.SetRgb('Hair',0x1000000) } catch { $bad=$true }
 if (!$bad) {throw 'accepted invalid RGB'}
-'STUDIO_SETTINGS_OK details asymmetric history v1 v2 v3 lengths 14xRGB'
+if (!$a.Has('leftPupil')) {throw 'missing leftPupil'}
+$a.Commit()
+foreach ($part in 'Pupil','IrisDetail','Lid','Lash') {
+    $left='left'+$part
+    $right='right'+$part
+    if ($a.Read($left) -ne .5 -or $a.Read($right) -ne .5) {throw "neutral $part"}
+    $a.BeginEdit()
+    $a.Control($right).Value=.85
+    $a.EndEdit()
+    if ($a.Read($left) -ne .5 -or $a.Read($right) -ne [single]0.85) {throw "only right $part"}
+    $a.Commit()
+    $trait=$a.All | Where-Object Id -CEQ $left
+    $paired=[CharacterStudio.StudioSettings]::Partner($a,$trait)
+    if ($paired -ne $a.Control($right) -or $a.Read($left) -ne .5 -or $a.CanUndo) {throw "pairing $part"}
+    $a.BeginEdit()
+    foreach ($value in .26,.41,.62) {
+        $trait.Draft.Value=$value
+        $paired.Value=$trait.Draft.Value
+    }
+    $a.EndEdit()
+    if ($a.Read($left) -ne [single]0.62 -or $a.Read($right) -ne [single]0.62 -or !$a.Undo() -or
+        $a.CanUndo -or $a.Read($left) -ne .5 -or $a.Read($right) -ne [single]0.85) {throw "linked undo $part"}
+}
+$eyeLook=[CharacterStudio.StudioLook]::Capture($a,'human','Eyes')
+$b.Control('bridge').Value=.72
+if (!$eyeLook.Apply($b,'human',3) -or $b.Read('rightLid') -ne [single]0.85 -or
+    $b.Read('bridge') -ne [single]0.72 -or !$b.Undo() -or $b.Read('rightLid') -ne .5) {throw 'restore eye group'}
+'STUDIO_SETTINGS_OK details asymmetric history v1 v2 v3 lengths 14xRGB v4 eyes'

@@ -29,4 +29,9 @@ if ((Sample-Face 1.5).Blink -lt .99 -or (Sample-Face 1.8).Blink -ne 0) { throw '
 if (!(Sample-Face 0).Equals((Sample-Face ([double]::NaN)))) { throw 'Invalid time' }
 $extreme = [CharacterStudio.FaceMotion]::new(4.0, [float]::NaN, 70, -2, 3)
 if ($extreme.Blink -ne 1 -or $extreme.Yaw -ne 0 -or $extreme.Pitch -gt 12 -or $extreme.Brow -ne 0 -or $extreme.Warmth -ne 1) { throw 'Motion limits' }
-Write-Output "FACE_MOTION_OK blinks=$blinks samples=2400"
+foreach ($blink in 0,.5,1) {
+    $fixed=[CharacterStudio.FaceMotion]::new($blink,11,-4,.5,.75,8,2,1).FixGaze()
+    if ($fixed.Blink -ne $blink -or $fixed.Yaw -or $fixed.Pitch -or $fixed.Nod -or $fixed.Turn -or $fixed.Tilt -or
+        $fixed.Warmth -ne .75 -or $fixed.Brow -ne .5) {throw 'fixed eyes must still blink'}
+}
+Write-Output "FACE_MOTION_OK blinks=$blinks samples=2400 fixed gaze"

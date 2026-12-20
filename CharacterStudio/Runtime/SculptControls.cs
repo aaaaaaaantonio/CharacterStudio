@@ -117,6 +117,7 @@ namespace CharacterStudio
             foreach (var t in viewer.Face.All)
             {
                 if (viewer.HairView ? t.Id != LengthIds[_zone] : t.Group != viewer.ActiveGroup) continue;
+                if (viewer.DetailsOpen && viewer.DetailGroup == StudioSettings.Iris && !VisibleEyeField(t)) continue;
                 first ??= t;
                 if (active != null) { next = t; break; }
                 if (_selected == null || t.Id == _selected) active = t;

@@ -50,7 +50,8 @@ namespace CharacterStudio
         private readonly MaterialPropertyBlock _block = new();
         private static readonly string[] Settings =
         {
-            "warmth", "lightness", "matte", "irisRing", "irisFibre", "catchLight", "roots", "tips", "hairShine", "rightIris", "lash"
+            "warmth", "lightness", "matte", "irisRing", "irisFibre", "catchLight", "roots", "tips", "hairShine", "rightIris", "lash",
+            "leftPupil", "rightPupil", "leftIrisDetail", "rightIrisDetail", "leftLash", "rightLash"
         };
         private readonly int[] _colors = new int[14];
         private readonly float[] _settings = new float[Settings.Length];
@@ -84,7 +85,54 @@ namespace CharacterStudio
             if (_eyeMesh != null) Object.Destroy(_eyeMesh);
         }
 
-        // Разделяем только треугольники глаз. Скелет, веса и координаты текстур остаются общими.
+        // Меняем развёртку только у радужек на собственной копии сетки.
+        // Внешний край остаётся на месте, а при сбросе возвращаются исходные UV.
+        private sealed class PupilMap
+        {
+            private readonly Mesh _mesh;
+            private readonly Vector2[] _uv;
+            private readonly List<(int index, Vector2 original, Vector2 shift, bool right)> _points = new();
+            private float _left, _right;
+
+            public PupilMap(Mesh mesh, Material[] materials, int rightEye)
+            {
+                _mesh = mesh;
+                _uv = mesh.uv;
+                if (_uv.Length != mesh.vertexCount) return;
+                for (int slot = 0; slot < materials.Length; slot++)
+                {
+                    var mat = materials[slot];
+                    if (mat == null || mat.shader.name != "UMA/URP/Eye Iris" ||
+                        !mat.HasProperty("_UV_Offset1") || !mat.HasProperty("_IrisRadii")) continue;
+                    var rect = mat.GetVector("_UV_Offset1");
+                    var iris = mat.GetVector("_IrisRadii");
+                    if (rect.z <= 0 || rect.w <= 0 || iris.y <= 0) continue;
+                    var center = new Vector2(rect.x+rect.z*iris.z, rect.y+rect.w*iris.w);
+                    foreach (int i in new HashSet<int>(mesh.GetTriangles(slot)))
+                    {
+                        Vector2 delta = _uv[i] - center;
+                        float r = new Vector2(delta.x/rect.z, delta.y/rect.w).magnitude / iris.y;
+                        if (r <= 0 || r >= 1) continue;
+                        _points.Add((i, _uv[i], delta * (1.84f * (1-r) * (1-r)), slot == rightEye));
+                    }
+                }
+            }
+
+            public void Set(float left, float right)
+            {
+                if (left == _left && right == _right) return;
+                _left = left;
+                _right = right;
+                foreach (var point in _points)
+                    _uv[point.index] = point.original - point.shift * (point.right ? right : left);
+                _mesh.uv = _uv;
+            }
+        }
+
+        private PupilMap? _pupils;
+        internal void LashCenters(Vector3 left, Vector3 right) => _hair.LashCenters(left, right);
+
+        // Разделяем треугольники глаз, сохраняя исходные веса и скелет.
         private int SplitEyes(SkinnedMeshRenderer renderer, Transform root)
         {
             var materials = renderer.sharedMaterials;
@@ -157,6 +205,7 @@ namespace CharacterStudio
                 }
                 _hair.Bind(renderer, avatar, bones, rightEye >= 0 ? _dye : null);
                 var materials = renderer.sharedMaterials;
+                if (rightEye >= 0) _pupils = new PupilMap(renderer.sharedMesh, materials, rightEye);
                 for (int i = 0; i < materials.Length; i++)
                 {
                     var material = materials[i];
@@ -210,7 +259,8 @@ namespace CharacterStudio
             if (!changed) return;
             _ready = true;
             _dye?.Apply(profile, original);
-            _hair.SetDensity(_settings[10] + .5f);
+            _hair.SetLashes(_settings[10] + .5f, _settings[15], _settings[16]);
+            _pupils?.Set(_settings[11], _settings[12]);
             foreach (var (renderer, slot, material, channel) in _slots)
             {
                 renderer.GetPropertyBlock(_block, slot);
@@ -285,13 +335,16 @@ namespace CharacterStudio
                     bool fromPreset = _colors[eye] == 0 && !plain;
                     var inner = material.GetColor("_IrisInnerColor");
                     var rim = material.GetColor("_IrisLimbalColor");
-                    _block.SetColor("_IrisInnerColor", fromPreset && inner.a > 0 ? inner :
-                        new Color(.49f, .305f, .152f, .5f));
+                    float detail = _settings[channel == ToneChannel.RightEye ? 14 : 13];
+                    if (!fromPreset || inner.a <= 0) inner = new Color(.49f, .305f, .152f, .5f);
+                    inner.a = Mathf.Clamp01(inner.a + .69f * detail);
+                    _block.SetColor("_IrisInnerColor", inner);
+                    _block.SetFloat("_IrisBlendPosition", Mathf.Clamp01(material.GetFloat("_IrisBlendPosition") + detail*.38f));
                     _block.SetColor("_IrisLimbalColor", fromPreset && rim.a > 0 ? rim :
                         new Color(iris.r * .36f, iris.g * .38f, iris.b * .42f, .89f));
                     _block.SetFloat("_IrisLimbalWidth", Mathf.Clamp(material.GetFloat("_IrisLimbalWidth") + _settings[3] * .28f, 0, .6f));
-                    _block.SetFloat("_IrisStreaks", Mathf.Clamp(material.GetFloat("_IrisStreaks") + _settings[4] * 2, 0, 3));
-                    _block.SetFloat("_IrisFibreInfluence", .35f + .7f * _settings[4]);
+                    _block.SetFloat("_IrisStreaks", Mathf.Clamp(material.GetFloat("_IrisStreaks") + _settings[4]*2 + detail*2.8f, 0, 3));
+                    _block.SetFloat("_IrisFibreInfluence", Mathf.Clamp01(.35f + .7f * (_settings[4] + detail)));
                     _block.SetFloat("_Smoothness", .51f + _settings[5] * .24f);
                 }
                 renderer.SetPropertyBlock(_block, slot);

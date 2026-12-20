@@ -46,7 +46,7 @@ namespace CharacterStudio
             public int Group { get; }
             public string Id { get; }
             public string Label { get; }
-            public int AnatomyGroup => Id switch
+            public int AnatomyGroup => Extension == "eyes" ? 3 : Id switch
             {
                 "bridge" or "tipLift" => 4,
                 "lipBow" or "leftCorner" or "rightCorner" => 5,
@@ -57,8 +57,12 @@ namespace CharacterStudio
             };
             public FaceDraft Draft { get; }
 
-            internal Trait(int group, string id, string label, FaceDraft draft)
+            // Пустая строка обозначает базовый набор полей прежних версий образа.
+            internal string Extension { get; }
+
+            internal Trait(int group, string id, string label, FaceDraft draft, string extension = "")
             {
+                Extension = extension;
                 Group = group;
                 Id = id;
                 Label = label;
@@ -88,11 +92,11 @@ namespace CharacterStudio
         }
 
         internal Func<IReadOnlyDictionary<string, float>, bool>? CombinationAllowed { get; set; }
-        internal void Define(int group, string id, string label, float value, float span = 1, int steps = 0)
+        internal void Define(int group, string id, string label, float value, float span = 1, int steps = 0, string extension = "")
         {
             var draft = new FaceDraft(value, span, steps);
             _controls.Add(id, draft);
-            _all.Add(new Trait(group, id, label, draft));
+            _all.Add(new Trait(group, id, label, draft, extension));
         }
 
         public FaceProfile(IReadOnlyDictionary<string, float> values)

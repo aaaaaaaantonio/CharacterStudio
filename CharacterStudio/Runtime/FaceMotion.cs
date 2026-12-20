@@ -23,6 +23,8 @@ namespace CharacterStudio
             Nod = Limit(nod, -8, 8);
         }
 
+        public FaceMotion FixGaze() => new FaceMotion(Blink, 0, 0, Brow, Warmth);
+
         private static float Ease(float t)
         {
             t = Math.Clamp(t, 0, 1);

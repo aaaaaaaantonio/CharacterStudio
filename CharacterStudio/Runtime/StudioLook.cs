@@ -16,6 +16,15 @@ namespace CharacterStudio
             public float value;
         }
 
+        [Serializable]
+        public sealed class Extension
+        {
+            public string id = "";
+            public int version;
+            public Field[] fields = Array.Empty<Field>();
+        }
+
+        public Extension[] extensions = Array.Empty<Extension>();
         public int version;
         public string model = "", title = "", thumbnail = "";
         public string skin = "", hair = "", eyes = "";
@@ -41,44 +50,88 @@ namespace CharacterStudio
                 blush = Code(ToneChannel.Blush), roots = Code(ToneChannel.Roots), tips = Code(ToneChannel.Tips),
                 brows = Code(ToneChannel.Brows), top = Code(ToneChannel.Top), bottom = Code(ToneChannel.Bottom),
                 shoes = Code(ToneChannel.Shoes), accessory = Code(ToneChannel.Accessory),
-                shape = new Field[profile.All.Count]
             };
-            for (int i = 0; i < result.shape.Length; i++)
+            var core = new List<Field>(profile.All.Count);
+            var groups = new SortedDictionary<string, List<Field>>(StringComparer.Ordinal);
+            foreach (var t in profile.All)
             {
-                var t = profile.All[i];
-                result.shape[i] = new Field { id = t.Id, value = t.Draft.Value };
+                var field = new Field { id = t.Id, value = t.Draft.Value };
+                if (t.Extension.Length == 0) core.Add(field);
+                else
+                {
+                    if (!groups.TryGetValue(t.Extension, out var fields))
+                        groups.Add(t.Extension, fields = new List<Field>());
+                    fields.Add(field);
+                }
             }
-            Array.Sort(result.shape, (a, b) => string.CompareOrdinal(a.id, b.id));
+            static Field[] Sorted(List<Field> fields)
+            {
+                fields.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
+                return fields.ToArray();
+            }
+            result.shape = Sorted(core);
+            if (groups.Count > 0)
+            {
+                result.version = 4;
+                result.extensions = new Extension[groups.Count];
+                int index = 0;
+                foreach (var pair in groups)
+                    result.extensions[index++] = new Extension { id = pair.Key, version = 1, fields = Sorted(pair.Value) };
+            }
             return result;
         }
 
-        public bool ValidHeader => (version >= 1 && version <= 3) && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
+        public bool ValidHeader => version >= 1 && version <= 4 && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
             !string.IsNullOrWhiteSpace(title) && title.Length <= 32 && !Array.Exists(title.ToCharArray(), char.IsControl) &&
-            shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536;
+            shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536 &&
+            (extensions == null || extensions.Length == 0 || version == 4 && extensions.Length <= 32);
+
+        private bool TryRead(FaceProfile profile, Dictionary<string, float> values)
+        {
+            if (version >= 3 && !profile.Has("hairLength")) return false;
+            var expected = new Dictionary<string, FaceProfile.Trait>(StringComparer.Ordinal);
+            foreach (var t in version == 1 ? profile.Traits : profile.All) expected.Add(t.Id, t);
+            bool VersionTwoLength(string key) => version == 2 &&
+                key is "hairLength" or "frontLength" or "sideLength" or "backLength";
+
+            bool ReadFields(Field[] fields, string section)
+            {
+                if (fields == null || fields.Length > expected.Count) return false;
+                foreach (var field in fields)
+                {
+                    if (field == null || string.IsNullOrEmpty(field.id) || !float.IsFinite(field.value) ||
+                        !expected.TryGetValue(field.id, out var t) || t.Extension != section ||
+                        VersionTwoLength(field.id) || !values.TryAdd(field.id, field.value)) return false;
+                    var d = t.Draft;
+                    if (field.value < d.Min || field.value > d.Max ||
+                        d.Steps > 0 && field.value * d.Steps % 1 != 0) return false;
+                }
+                return true;
+            }
+
+            if (!ReadFields(shape, "")) return false;
+            var sections = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var part in extensions ?? Array.Empty<Extension>())
+            {
+                if (part == null || string.IsNullOrEmpty(part.id) || part.version != 1 || !sections.Add(part.id) ||
+                    part.fields == null || part.fields.Length == 0 || !ReadFields(part.fields, part.id)) return false;
+            }
+
+            // Заполняем только целиком отсутствующие группы и четыре длины, введённые в v3.
+            foreach (var t in expected.Values)
+            {
+                if (values.ContainsKey(t.Id)) continue;
+                if (!VersionTwoLength(t.Id) && (t.Extension.Length == 0 || sections.Contains(t.Extension))) return false;
+                values.Add(t.Id, t.Draft.Original);
+            }
+            return version == 1 || profile.CombinationAllowed == null || profile.CombinationAllowed(values);
+        }
 
         public bool Apply(FaceProfile profile, string expected, int group = -1)
         {
-            var expectedFields = version == 1 ? profile.Traits : profile.All;
-            bool haircut = profile.Has("hairLength");
-            bool migrate = version == 2 && haircut;
-            if (version == 3 && !haircut) return false;
-            if (!ValidHeader || model != expected || group < -1 || group > 64 || shape.Length != expectedFields.Count - (migrate ? 4 : 0))
-                return false;
+            if (!ValidHeader || model != expected || group < -1 || group > 64) return false;
             var values = new Dictionary<string, float>(StringComparer.Ordinal);
-            foreach (var field in shape)
-            {
-                if (field == null || string.IsNullOrEmpty(field.id) || !float.IsFinite(field.value) ||
-                    !values.TryAdd(field.id, field.value)) return false;
-            }
-            // Добавляем только поля, отсутствовавшие в v2. Любая подмена старого поля отклоняется.
-            if (migrate)
-                foreach (string key in new[] { "hairLength", "frontLength", "sideLength", "backLength" })
-                    if (!values.TryAdd(key, profile.Control(key).Original)) return false;
-            foreach (var trait in expectedFields)
-                if (!values.TryGetValue(trait.Id, out float value) || value < trait.Draft.Min || value > trait.Draft.Max ||
-                    trait.Draft.Steps > 0 && value * trait.Draft.Steps % 1 != 0)
-                    return false;
-            if (version >= 2 && profile.CombinationAllowed != null && !profile.CombinationAllowed(values)) return false;
+            if (!TryRead(profile, values)) return false;
             int Decode(string? code, string[]? ids = null)
             {
                 if (code != null && code.Length == 7 && code[0] == '#' &&
