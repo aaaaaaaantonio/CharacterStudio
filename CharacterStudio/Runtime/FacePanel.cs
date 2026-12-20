@@ -56,6 +56,12 @@ namespace CharacterStudio
 
         public void Draw(CharacterEditor viewer)
         {
+            if (_releasePortrait)
+            {
+                // OnApplicationFocus вызывается за пределами OnGUI.
+                GUIUtility.hotControl = 0;
+                _releasePortrait = false;
+            }
             if (viewer.Capturing) return;
             if (viewer.HidePanel && Event.current.type != EventType.KeyDown && Event.current.type != EventType.KeyUp) return;
             var e = Event.current;
@@ -216,6 +222,10 @@ namespace CharacterStudio
                 viewer.Zoom = 1;
             if (Button(new Rect(zoomX + 121, zoomY + 6, 39, 36), "+", Pine, Paper)) viewer.Zoom += .2f;
             Rect navigation = Navigation(viewer, w);
+            Rect quick = default;
+            string? help = null;
+            if (viewer.Sculpting && !viewer.Comparing && (uint)viewer.Group < PortraitFraming.Colors)
+                quick = ShapeTools(viewer,zoomX,zoomY+56,out help);
             float x = w / 2 - 234, y = h - 98;
             if (viewer.WardrobeNotice.Length > 0 && !viewer.ClothesOpen)
             {
@@ -237,23 +247,23 @@ namespace CharacterStudio
                 viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
             if (Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
                 viewer.Live ? Gold : Ink, viewer.Live ? Ink : Paper)) viewer.Live = !viewer.Live;
-            string hint = viewer.Sculpting ? ShapeHint(viewer) : _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
-                "Тяните для поворота    ·    Колесо меняет масштаб";
-            Text(new Rect(x, y + 46, 468, 26), hint, _hint, Paper);
 
             var stage = new Rect(0, 76, w, h - 178);
-            bool inside = stage.Contains(e.mousePosition) && !navigation.Contains(e.mousePosition) &&
+            bool inside = stage.Contains(e.mousePosition) && !navigation.Contains(e.mousePosition) && !quick.Contains(e.mousePosition) &&
                 !new Rect(zoomX, zoomY, 166, 48).Contains(e.mousePosition);
             var screen = new Vector2(e.mousePosition.x * Scale, Screen.height - e.mousePosition.y * Scale);
             int id = GUIUtility.GetControlID(FocusType.Passive, stage);
             _hover = inside && GUIUtility.hotControl == 0 ? viewer.FeatureAt(screen) : -1;
             bool drawing = viewer.Page == StudioPage.Face && viewer.Sculpting && !viewer.Comparing;
-            if (drawing && Editable(_hover))
-            {
-                var point = e.mousePosition;
-                Fill(new Rect(point.x - 8, point.y - 8, 16, 16), Ink, 8);
-                Fill(new Rect(point.x - 6, point.y - 6, 12, 12), Gold, 6);
-            }
+            bool sideView = FaceSculpt.ProfileView(viewer.Yaw);
+            var across = drawing ? FaceSculpt.Target(viewer.Face, _hover, sideView, false) : null;
+            var up = drawing ? FaceSculpt.Target(viewer.Face, _hover, sideView, true) : null;
+            bool editable = across != null || up != null;
+            string hint = viewer.Sculpting ? ShapeHint(viewer, across, up) :
+                _hover >= 0 ? Groups[_hover] + "    ·    Щелчок выбирает, двойной приближает" :
+                "Тяните для поворота    ·    Колесо меняет масштаб";
+            Text(new Rect(x, y + 46, 468, 26), help ?? hint, _hint, Paper);
+            if (editable) DrawAxes(e.mousePosition, across != null, up != null);
             if (e.type == EventType.ScrollWheel && inside && GUIUtility.hotControl == 0)
             {
                 viewer.Zoom -= Mathf.Clamp(e.delta.y * .05f, -.3f, .3f);
@@ -262,7 +272,7 @@ namespace CharacterStudio
             if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1) && inside && GUIUtility.hotControl == 0)
             {
                 _secondary = e.button == 1;
-                if (drawing && !_secondary && Editable(_hover))
+                if (editable && !_secondary)
                 {
                     int side = screen.x < viewer.portraitCamera.WorldToScreenPoint(viewer.Avatar.Rig.CurrentEyes).x ? -1 : 1;
                     _sculpt = new FaceSculpt(viewer.Face, _hover, viewer.Yaw, side, viewer.Zoom);
@@ -334,9 +344,16 @@ namespace CharacterStudio
             GUI.enabled = active && !viewer.Comparing && viewer.Face.CanRedo;
             if (Button(forward, "Вперёд", Stone, GUI.enabled ? Pine : Muted)) viewer.Face.Redo();
             GUI.enabled = active;
+            bool shaping = viewer.Sculpting && !colors && !extra && !dialogue;
             Text(new Rect(x, y + 44, 225, 40), family ? "Сходство" : movement ? "Движение" :
-                body ? "Фигура" : clothes ? "Стиль" : details ? "Детали" : dialogue ? "Диалог" : colors ? "Палитра RGB" : "Черты лица", _title, Ink);
-            if (Button(new Rect(x + 218, y + 45, 120, 38), colors || extra ? "К лицу" : dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
+                body ? "Фигура" : clothes ? "Стиль" : details ? "Детали" : dialogue ? "Диалог" : colors ? "Палитра RGB" : shaping ? "Форма лица" : "Черты лица", _title, Ink);
+            if (shaping)
+            {
+                GUI.enabled = active && !viewer.Comparing && !viewer.Fitting;
+                if (Button(new Rect(x + 218, y + 45, 120, 38), "6 форм", Pine, Paper)) viewer.BrowseShapes();
+                GUI.enabled = active;
+            }
+            else if (Button(new Rect(x + 218, y + 45, 120, 38), colors || extra ? "К лицу" : dialogue ? "К лицу   D" : "Диалог   D", Pine, Paper))
             {
                 if (extra) { viewer.MovementOpen = viewer.FamilyOpen = viewer.BodyOpen = viewer.ClothesOpen = viewer.DetailsOpen = false; viewer.Group = 0; }
                 else if (colors) viewer.Group = 0;

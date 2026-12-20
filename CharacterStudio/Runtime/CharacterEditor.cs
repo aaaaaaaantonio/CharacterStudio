@@ -92,7 +92,17 @@ namespace CharacterStudio
         public float Expression { get; private set; }
         public float Yaw { get; set; }
         public int Group { get; set; }
-        public bool Sculpting { get; set; }
+        private bool _sculpting;
+        public bool Sculpting
+        {
+            get => _sculpting;
+            set
+            {
+                _sculpting = value;
+                if (!value) HairHidden = false;
+            }
+        }
+        internal bool HairHidden { get; set; }
         internal int? LockedGroup { get; set; }
         private float _zoom = 1;
         public float Zoom
@@ -296,6 +306,7 @@ namespace CharacterStudio
             _fill.enabled = _rim.enabled = false;
             StudioLighting(PortraitLightMode.Neutral);
             var player = new ConversationPlayer(lines, _preview);
+            HairHidden = false;
             _fromRoom = !Editing;
             Open();
             StopSpeech();
@@ -412,6 +423,7 @@ namespace CharacterStudio
             // Несколько портретов могут пользоваться одной сеткой и пружинами.
             if (Index != index)
             {
+                HairHidden = false;
                 _turnTime = -1;
                 _resetHair = true;
             }
@@ -438,6 +450,7 @@ namespace CharacterStudio
             StopSpeech();
             EndPair();
             Page = StudioPage.Face;
+            Sculpting = false;
             WalkPreview = false;
             Pose = StudioPose.Standing;
             WalkPaused = false;
@@ -481,7 +494,7 @@ namespace CharacterStudio
             if (Editing || _applyPending)
             {
                 Avatar.Apply(options[Index], Variant ?? Face, Comparing && Variant == null,
-                    Editing && OptionsOpen && Section == PresetSection.Ears);
+                    Editing && (OptionsOpen && Section == PresetSection.Ears || Sculpting && HairHidden && Group != PortraitFraming.Colors));
                 _applyPending = false;
             }
             PlaceAvatar();
@@ -540,6 +553,11 @@ namespace CharacterStudio
                 camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * 14, rotation);
                 camera.orthographicSize = size;
             }
+        }
+
+        protected virtual void OnApplicationFocus(bool focused)
+        {
+            if (!focused && Editing) _panel?.LostFocus(this);
         }
 
         protected virtual void OnDisable()

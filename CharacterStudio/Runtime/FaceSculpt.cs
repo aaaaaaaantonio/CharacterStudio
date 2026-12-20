@@ -18,7 +18,7 @@ namespace CharacterStudio
         {
             _profile = profile;
             _group = group;
-            _sideView = Math.Abs(yaw) >= 55;
+            _sideView = ProfileView(yaw);
             _outward = side < 0 ? -1 : 1;
             _depth = yaw < 0 ? -1 : 1;
             _scale = Math.Clamp(zoom, 1, 2.2f) * 112;
@@ -40,13 +40,30 @@ namespace CharacterStudio
             profile.EndEdit();
         }
 
-        private string? Axis(bool vertical) => _group switch
+        public static bool ProfileView(float yaw) => Math.Abs(yaw) >= 55;
+
+        // Отсутствие оси означает, что перетаскивание в этом направлении ничего не меняет.
+        public static string? Axis(int group, bool profileView, bool vertical) => group switch
         {
-            0 => vertical || _sideView ? "jawsPosition" : "jawsSize",
-            4 => vertical ? "nosePosition" : _sideView ? "nosePronounced" : "noseWidth",
-            5 => vertical || _sideView ? "lipsSize" : "mouthSize",
+            0 => vertical ? "jawsPosition" : profileView ? null : "jawsSize",
+            1 => vertical ? "chinPosition" : profileView ? "chinPronounced" : "chinSize",
+            2 => vertical ? "cheekHeight" : profileView ? "cheekPronounced" : "cheekWidth",
+            3 => vertical ? "EyePosition" : profileView ? null : "eyeSpacing",
+            4 => vertical ? "nosePosition" : profileView ? "nosePronounced" : "noseWidth",
+            5 => vertical ? "lipsSize" : profileView ? null : "mouthSize",
+            6 => vertical ? "foreheadPosition" : profileView ? "foreheadSize" : null,
+            7 => vertical ? "earsPosition" : profileView ? "earsYaw" : "earsSize",
             _ => null
         };
+
+        internal static FaceProfile.Trait? Target(FaceProfile profile, int group, bool profileView, bool vertical)
+        {
+            string? id = Axis(group, profileView, vertical);
+            if (id == null) return null;
+            foreach (var trait in profile.Traits)
+                if (trait.Id == id && trait.Group == group) return trait;
+            return null;
+        }
 
         public bool Drag(float dx, float dy, bool fine)
         {
@@ -54,10 +71,8 @@ namespace CharacterStudio
             if (Trait == null)
             {
                 if (dx * dx + dy * dy <= 16) return false;
-                _vertical = Math.Abs(dy) > Math.Abs(dx) || (_sideView && _group != 4);
-                string? id = Axis(_vertical);
-                foreach (var t in _profile.Traits)
-                    if (t.Id == id) { Trait = t; break; }
+                _vertical = Math.Abs(dy) > Math.Abs(dx);
+                Trait = Target(_profile, _group, _sideView, _vertical);
                 if (Trait == null) return false;
                 _profile.BeginEdit();
                 _start = Trait.Draft.Value;

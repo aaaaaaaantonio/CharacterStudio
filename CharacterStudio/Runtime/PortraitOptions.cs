@@ -83,6 +83,14 @@ namespace CharacterStudio
             _pinSheet = false;
         }
 
+        internal void BrowseShapes()
+        {
+            if (Comparing || Fitting || (uint)Group >= 8) return;
+            var section = PresetSection.Jaw + Group;
+            OptionsOpen = true;
+            BrowsePresets(section);
+        }
+
         public void BrowsePresets(PresetSection section, int page = 0)
         {
             if (!OptionsOpen || Comparing || (uint)page >= (StudioPresets.Count(section)+PageSize-1)/PageSize ||
@@ -157,8 +165,8 @@ namespace CharacterStudio
                     };
                     break;
                 default:
-                    Group = Section >= PresetSection.Jaw && Section <= PresetSection.Ears
-                        ? (int)Section - (int)PresetSection.Jaw : 0;
+                    Sculpting = Section >= PresetSection.Jaw && Section <= PresetSection.Ears;
+                    Group = Sculpting ? (int)Section - (int)PresetSection.Jaw : 0;
                     break;
             }
         }

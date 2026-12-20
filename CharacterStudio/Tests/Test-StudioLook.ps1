@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/StudioLook.cs"
+Add-Type -Path "$PSScriptRoot/../Runtime/FaceDraft.cs","$PSScriptRoot/../Runtime/StudioLook.cs","$PSScriptRoot/../Runtime/StudioSettings.cs","$PSScriptRoot/../Runtime/Outfit.cs"
 $dna=[System.Collections.Generic.Dictionary[string,single]]::new()
 foreach($id in 'mouthSize','headWidth','noseWidth','eyeSize') { $dna[$id]=0.5 }
 $a=[CharacterStudio.FaceProfile]::new($dna)
@@ -29,4 +29,31 @@ foreach($bad in 'unknown','duplicate','nan','range','version','missing','model',
 }
 [array]::Reverse($doc.shape)
 if (!$doc.Apply($b,'human') -or $b.Traits[0].Draft.Value -ne [single]0.61) {throw 'unstable ordering'}
-'STUDIO_LOOK_OK fields ids partial invalid rollback'
+# Восстановление зоны включает все анатомические детали, но не одежду и цвета.
+$dna['nosePronounced']=.5
+$face=[CharacterStudio.FaceProfile]::new($dna)
+[CharacterStudio.StudioSettings]::Attach($face)
+[CharacterStudio.Outfit]::Attach($face,$false)
+$face.Control('bridge').Value=.7
+$face.Control('tipLift').Value=.63
+$face.Control('nosePronounced').Value=.59
+$variant=[CharacterStudio.StudioLook]::Capture($face,'human','A')
+$face.Control('bridge').Value=.39
+$face.Control('tipLift').Value=.32
+$face.Control('nosePronounced').Value=.42
+$face.Control('eyeSize').Value=.48
+$face.SetRgb('Hair',0x0311AA)
+$face.SetRgb('RightEye',0x51AA21)
+if (![CharacterStudio.Outfit]::Pick($face,'hairStyle',3)) {throw 'change hair'}
+if (!$variant.Apply($face,'human',4) -or $face.Read('bridge') -ne [single]0.7 -or
+    $face.Read('tipLift') -ne [single]0.63 -or $face.Read('nosePronounced') -ne [single]0.59) {throw 'restore all nose controls'}
+function Test-UnaffectedDetails {
+    if ($face.Read('eyeSize') -ne [single]0.48 -or $face.Rgb('Hair') -ne 0x0311AA -or
+        $face.Rgb('RightEye') -ne 0x51AA21 -or [CharacterStudio.Outfit]::Index($face,'hairStyle') -ne 3) {throw 'zone leak'}
+}
+Test-UnaffectedDetails
+if (!$face.Undo() -or $face.Read('bridge') -ne [single]0.39 -or $face.Read('tipLift') -ne [single]0.32 -or
+    $face.Read('nosePronounced') -ne [single]0.42) {throw 'one undo for nose'}
+Test-UnaffectedDetails
+if (!$face.Undo() -or [CharacterStudio.Outfit]::Index($face,'hairStyle') -ne 0) {throw 'independent haircut undo'}
+'STUDIO_LOOK_OK fields ids partial invalid rollback local nose'

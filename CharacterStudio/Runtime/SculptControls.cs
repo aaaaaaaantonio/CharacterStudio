@@ -19,20 +19,67 @@ namespace CharacterStudio
             viewer.Face.EndEdit();
         }
 
-        private static bool Editable(int group) => group == 0 || group == 4 || group == 5;
+        private Rect ShapeTools(CharacterEditor viewer, float x, float y, out string? help)
+        {
+            help = null;
+            var bounds = new Rect(x,y,166,132);
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && !viewer.Fitting;
+            Fill(bounds,Ink,12);
+            if (Button(new Rect(x+6,y+6,154,36),viewer.HairHidden ? "Показать волосы" : "Скрыть волосы",
+                viewer.HairHidden ? Gold : Pine,viewer.HairHidden ? Ink : Paper))
+                viewer.HairHidden = !viewer.HairHidden;
+            for (int i = 0; i < 2; i++)
+            {
+                var rect = new Rect(x+6,y+48+42*i,154,36);
+                var saved = viewer.SavedVariant(i);
+                string tag = i == 0 ? "A" : "B";
+                string label = saved == null ? "Запомнить " + tag : Groups[viewer.Group] + " из " + tag;
+                if (rect.Contains(Event.current.mousePosition))
+                    help = saved == null ? "Сохранить весь облик в " + tag + " до конца сеанса"
+                        : "Вернуть только выбранную область из " + tag + "    ·    Перезапись в библиотеке L";
+                if (!Button(rect,label,Stone,Ink)) continue;
+                if (saved == null) viewer.Remember(i);
+                else viewer.RestoreLook(saved,viewer.Group);
+            }
+            GUI.enabled = enabled;
+            return bounds;
+        }
 
-        private string ShapeHint(CharacterEditor viewer)
+        private bool _releasePortrait;
+
+        public void LostFocus(CharacterEditor viewer)
+        {
+            if (_sculpt == null) return;
+            _sculpt.Finish(true);
+            _sculpt = null;
+            viewer.LockedGroup = null;
+            _turning = false;
+            _releasePortrait = true;
+        }
+
+        private string ShapeHint(CharacterEditor viewer, FaceProfile.Trait? across, FaceProfile.Trait? up)
         {
             if (viewer.Comparing) return "Исходная форма";
             if (_sculpt?.Trait != null) return _sculpt.Trait.Label + "    ·    Shift точнее    ·    Esc отменяет жест";
-            bool side = Mathf.Abs(viewer.Yaw) >= 55;
-            return _hover switch
+            if (across != null && up != null) return $"Вбок — {across.Label.ToLowerInvariant()}    ·    Вверх — {up.Label.ToLowerInvariant()}";
+            if (across != null) return "Вбок — " + across.Label.ToLowerInvariant();
+            if (up != null) return "Вверх — " + up.Label.ToLowerInvariant();
+            return "Потяните черту лица    ·    ПКМ — поворот";
+        }
+
+        // Показываем только те направления, для которых у модели есть параметр.
+        private static void DrawAxes(Vector2 point, bool horizontal, bool vertical)
+        {
+            void LineAt(float dx, float dy, float width, float height)
             {
-                4 => side ? "Нос    ·    Вбок — выступ, вверх — высота" : "Нос    ·    Вбок — ширина, вверх — высота",
-                5 => side ? "Губы    ·    Вверх — полнота" : "Губы    ·    Вбок — ширина, вверх — полнота",
-                0 => side ? "Челюсть    ·    Вверх — положение" : "Челюсть    ·    Вбок — ширина, вверх — положение",
-                _ => "Тяните нос, губы или челюсть   ·   ПКМ — поворот"
-            };
+                Fill(new Rect(point.x+dx-1, point.y+dy-1, width+2, height+2), Ink, 2);
+                Fill(new Rect(point.x+dx, point.y+dy, width, height), Gold, 2);
+            }
+            if (horizontal) LineAt(-16,-1,32,2);
+            if (vertical) LineAt(-1,-16,2,32);
+            Fill(new Rect(point.x-6,point.y-6,12,12), Ink, 6);
+            Fill(new Rect(point.x-4,point.y-4,8,8), Gold, 4);
         }
 
         private bool ToolsKey(CharacterEditor viewer, Event e)
