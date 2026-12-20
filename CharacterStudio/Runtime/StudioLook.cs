@@ -82,10 +82,46 @@ namespace CharacterStudio
             return result;
         }
 
-        public bool ValidHeader => version >= 1 && version <= 4 && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
+        internal static bool ValidModelId(string id) => !string.IsNullOrWhiteSpace(id) && id.Length <= 128;
+        public bool ValidHeader => version >= 1 && version <= 4 && ValidModelId(model) &&
             !string.IsNullOrWhiteSpace(title) && title.Length <= 32 && !Array.Exists(title.ToCharArray(), char.IsControl) &&
             shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536 &&
             (extensions == null || extensions.Length == 0 || version == 4 && extensions.Length <= 32);
+
+        // Ограничиваем размер до выделения массивов. Проверку набора черт и доступности
+        // предметов выполняет приёмник после выбора конкретной модели.
+        internal StudioLook? Snapshot()
+        {
+            if (!ValidHeader) return null;
+            static Field[]? CopyFields(Field[]? source)
+            {
+                if (source == null || source.Length > 256) return null;
+                var copy = new Field[source.Length];
+                for (int i = 0; i < source.Length; i++)
+                {
+                    var item = source[i];
+                    if (item == null || string.IsNullOrEmpty(item.id) || !float.IsFinite(item.value)) return null;
+                    copy[i] = new Field { id = item.id, value = item.value };
+                }
+                return copy;
+            }
+
+            var core = CopyFields(shape);
+            if (core == null) return null;
+            var result = (StudioLook)MemberwiseClone();
+            result.shape = core;
+            if (extensions == null) return result;
+            result.extensions = new Extension[extensions.Length];
+            for (int i = 0; i < extensions.Length; i++)
+            {
+                var group = extensions[i];
+                if (group == null || string.IsNullOrEmpty(group.id)) return null;
+                var data = CopyFields(group.fields);
+                if (data == null || data.Length == 0) return null;
+                result.extensions[i] = new Extension { id = group.id, version = group.version, fields = data };
+            }
+            return result;
+        }
 
         private bool TryRead(FaceProfile profile, Dictionary<string, float> values)
         {

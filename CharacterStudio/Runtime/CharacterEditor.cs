@@ -150,6 +150,7 @@ namespace CharacterStudio
             avatar.ShapeApplied += avatar.RelaxArms;
         protected virtual void Ready() => Open();
         protected virtual void EditingChanged(bool editing) { }
+        protected virtual void Closed(bool applied) { }
         protected virtual void PlaceAvatar() => Avatar.Root.SetPositionAndRotation(Stage, Quaternion.Euler(0, 145, 0));
 
         protected virtual IEnumerator Start()
@@ -337,8 +338,11 @@ namespace CharacterStudio
             StopSpeech();
             Partner.Rig.Restore();
             Partner.Show(false);
-            portraitCamera.fieldOfView = _conversationFov;
-            portraitCamera.orthographic = true;
+            if (portraitCamera != null)
+            {
+                portraitCamera.fieldOfView = _conversationFov;
+                portraitCamera.orthographic = true;
+            }
             Conversation = null;
         }
 
@@ -501,10 +505,14 @@ namespace CharacterStudio
             Expression = 0;
             Editing = false;
             _light.enabled = _fill.enabled = _rim.enabled = false;
-            portraitCamera.transform.SetPositionAndRotation(_position, _rotation);
-            portraitCamera.orthographicSize = _size;
-            portraitCamera.orthographic = _orthographic;
+            if (portraitCamera != null)
+            {
+                portraitCamera.transform.SetPositionAndRotation(_position, _rotation);
+                portraitCamera.orthographicSize = _size;
+                portraitCamera.orthographic = _orthographic;
+            }
             EditingChanged(false);
+            Closed(apply);
         }
 
         protected virtual void LateUpdate()

@@ -23,6 +23,8 @@ namespace CharacterStudio
         private StudioShelf? _shelf;
         public StudioShelf Shelf => _shelf ??= new StudioShelf(Path.Combine(Application.dataPath, "..", "StudioLooks"));
 
+        internal bool CanIdentifyModels => Array.TrueForAll(_modelIds, StudioLook.ValidModelId);
+
         private void InitializeLooks()
         {
             _variants = new StudioLook?[options.Length, 2];

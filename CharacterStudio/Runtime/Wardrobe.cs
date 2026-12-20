@@ -29,6 +29,7 @@ namespace CharacterStudio
         private (int index, int key)? _failure;
         private bool _fitting;
         public bool Fitting => _fitting || _ready && Avatar != Model(Index, Desired);
+        internal bool WardrobeFailed => _ready && _failure == (Index, Desired);
         public string WardrobeNotice { get; private set; } = "";
         private int Desired => Outfit.Key(Variant ?? Face, Comparing && Variant == null);
 
