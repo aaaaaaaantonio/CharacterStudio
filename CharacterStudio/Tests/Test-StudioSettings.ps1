@@ -16,9 +16,24 @@ $a.Control('rightIris').Value=1
 $a.Control('warmth').Value=.35
 $a.EndEdit()
 $doc=[CharacterStudio.StudioLook]::Capture($a,'human','Expanded')
-if ($doc.version -ne 2 -or !$doc.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.7 -or $b.Control('rightBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne [single]0.66) {throw 'separate control persistence'}
+if ($doc.version -ne 3 -or !$doc.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.7 -or $b.Control('rightBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne [single]0.66) {throw 'separate control persistence'}
 if (!$legacy.Apply($b,'human') -or $b.Control('leftBrow').Value -ne [single]0.5 -or $b.Control('freckles').Value -ne 0) {throw 'v1 migration'}
 if (!$b.Undo() -or $b.Control('freckles').Value -ne [single]0.66) {throw 'undo migration'}
+$lengths='hairLength','frontLength','sideLength','backLength'
+$a.BeginEdit()
+foreach ($id in $lengths) { $a.Control($id).Value=.85 }
+$a.EndEdit()
+$long=[CharacterStudio.StudioLook]::Capture($a,'human','Long')
+if (!$long.Apply($b,'human') -or !$a.Undo() -or $a.Read('frontLength') -ne .5) {throw 'length gesture'}
+foreach ($id in $lengths) { if ($b.Read($id) -ne [single]0.85) {throw "length lost $id"} }
+$long.shape=@($long.shape | Where-Object id -NotIn $lengths)
+if ($long.Apply($b,'human')) {throw 'incomplete v3'}
+$long.version=2
+if (!$long.Apply($b,'human') -or $b.Read('hairLength') -ne .5 -or $b.Read('freckles') -ne [single]0.66) {throw 'v2 migration'}
+if (!$b.Undo() -or $b.Read('backLength') -ne [single]0.85) { throw 'migration undo' }
+$long.shape[0].id='sideLength'
+if ($long.Apply($b,'human') -or $b.Read('backLength') -ne [single]0.85) { throw 'corrupt v2' }
+if (!$b.Undo()) {throw 'restore standard lengths'}
 $b.Commit()
 $b.Reset()
 $b.Cancel()
@@ -63,4 +78,4 @@ if (!$b.Undo() -or $b.Rgb('Top') -ne -1 -or $b.Rgb('Skin') -ne 0) {throw 'full R
 $bad=$false
 try { $a.SetRgb('Hair',0x1000000) } catch { $bad=$true }
 if (!$bad) {throw 'accepted invalid RGB'}
-'STUDIO_SETTINGS_OK details asymmetric history v1 v2 14xRGB'
+'STUDIO_SETTINGS_OK details asymmetric history v1 v2 v3 lengths 14xRGB'

@@ -155,7 +155,7 @@ namespace CharacterStudio
                     _dye = new FabricDye(avatar, renderer, bones);
                     PortraitMesh.Refine(renderer, bones["Head"], root, _headSkin);
                 }
-                _hair.Bind(renderer, avatar, bones["Head"], rightEye >= 0);
+                _hair.Bind(renderer, avatar, bones, rightEye >= 0 ? _dye : null);
                 var materials = renderer.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
@@ -177,7 +177,7 @@ namespace CharacterStudio
             }
         }
 
-        public void AnimateHair(Transform head, float dt, bool enabled) => _hair.Animate(head, dt, enabled);
+        public void AnimateHair(Transform head, float dt, bool enabled, Vector3 wind) => _hair.Animate(head, dt, enabled, wind);
 
         public bool Available(ToneChannel channel)
         {
@@ -205,6 +205,7 @@ namespace CharacterStudio
                 changed |= _settings[i] != value;
                 _settings[i] = value;
             }
+            _hair.SetLength(profile, original);
             if (!changed) return;
             _ready = true;
             _dye?.Apply(profile, original);

@@ -228,7 +228,12 @@ namespace CharacterStudio
             if (Button(new Rect(x + 8, y + 8, 94, 36), "Анфас", front ? Pine : Ink, Paper)) viewer.Yaw = 0;
             if (Button(new Rect(x + 106, y + 8, 104, 36), "Профиль", profile ? Pine : Ink, Paper))
                 viewer.Yaw = viewer.Yaw < 0 ? -90 : 90;
-            if (Button(new Rect(x + 214, y + 8, 122, 36), viewer.Smiling ? "Без улыбки" : "Улыбка",
+            if (viewer.HairView)
+            {
+                if (Button(new Rect(x + 214, y + 8, 122, 36), "Затылок", Mathf.Abs(viewer.Yaw) > 179 ? Pine : Ink, Paper))
+                    viewer.Yaw = 180;
+            }
+            else if (Button(new Rect(x + 214, y + 8, 122, 36), viewer.Smiling ? "Без улыбки" : "Улыбка",
                 viewer.Smiling ? Gold : Ink, viewer.Smiling ? Ink : Paper)) viewer.Smiling = !viewer.Smiling;
             if (Button(new Rect(x + 340, y + 8, 120, 36), viewer.Live ? "Мимика вкл" : "Мимика выкл",
                 viewer.Live ? Gold : Ink, viewer.Live ? Ink : Paper)) viewer.Live = !viewer.Live;
@@ -283,7 +288,7 @@ namespace CharacterStudio
                         viewer.Group = active.Group;
                     }
                 }
-                else if (_turning) viewer.Yaw = Mathf.Clamp(_initialYaw + (e.mousePosition.x - _press.x) * .36f, -105, 105);
+                else if (_turning) viewer.Yaw = viewer.Orbit(_initialYaw + (e.mousePosition.x - _press.x) * .36f);
                 e.Use();
             }
             else if (e.type == EventType.MouseUp)
@@ -291,7 +296,7 @@ namespace CharacterStudio
                 _sculpt?.Finish(false);
                 _sculpt = null;
                 viewer.LockedGroup = null;
-                if (!_secondary && !_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
+                if (!viewer.HairView && !_secondary && !_turning && inside && (e.mousePosition - _press).sqrMagnitude <= 16)
                 {
                     // Уже первый щелчок сдвигает увеличенный кадр к выбранной области.
                     if (_focus && !viewer.Comparing && !viewer.DialoguePanel && viewer.Group == _pickedGroup &&

@@ -9,7 +9,8 @@ namespace CharacterStudio
     {
         private struct Strip
         {
-            public Vector3 Root, Tip;
+            public Vector3 Root, Tip, Direction;
+            public float Zone, Facing;
             public int Roots, Tips;
             public float Length;
         }
@@ -86,7 +87,9 @@ namespace CharacterStudio
             var vertices = mesh.vertices;
             var normals = mesh.normals;
             var tangents = mesh.tangents;
-            var weights = new Vector2[layout.Length];
+            var weights = new Vector4[layout.Length];
+            var guides = new Vector3[layout.Length];
+            var toHead = Quaternion.Inverse(head.rotation) * root.rotation;
             for (int i = 0; i < layout.Length; i++)
             {
                 var c = layout[i];
@@ -94,7 +97,15 @@ namespace CharacterStudio
                 if (strip.Roots == 0 || strip.Tips == 0) continue;
                 if (strip.Length == 0)
                 {
-                    strip.Length = Mathf.Max(.00001f, Vector3.Distance(strip.Root/strip.Roots, strip.Tip/strip.Tips));
+                    var end = strip.Tip / strip.Tips;
+                    var axis = end - strip.Root / strip.Roots;
+                    strip.Length = Mathf.Max(.00001f, axis.magnitude);
+                    // Переход через виски плавный, все вершины одной пряди получают одну поправку.
+                    float sideWidth = Mathf.Max(.025f, Mathf.Abs(end.x) * .68f);
+                    strip.Zone = Mathf.Clamp((end.z - .028f) / sideWidth, -1, 1);
+                    strip.Facing = end.z > .025f ? 1 : -1;
+                    float hanging = Mathf.InverseLerp(.045f, -.065f, end.y);
+                    strip.Direction = toHead * Vector3.Lerp(axis.normalized, Vector3.down, .84f*hanging).normalized;
                     strips[c.Island] = strip;
                 }
                 float t = c.Along, x = c.Across * 2 - 1;
@@ -104,12 +115,14 @@ namespace CharacterStudio
                     Mathf.InverseLerp(.041f, .082f, p.z) * (1 - Mathf.InverseLerp(.147f,.174f,p.y));
                 // Пучок и короткие пряди прилегают к черепу. Свободная длина ниже ушей подвижнее.
                 float free = Mathf.InverseLerp(.108f, -.024f, p.y);
-                weights[i] = new Vector2(HairMotion.Flex(t, strip.Length) * (.08f + .92f*free), line);
+                weights[i] = new Vector4(HairMotion.Flex(t, strip.Length) * (.08f + .92f*free), line, strip.Zone, strip.Facing);
                 vertices[i] += crownFit.Fit(p);
                 if (t <= .12f) continue;
                 float seed = c.Seed;
                 float phase = seed * 31.7f;
                 float length = Mathf.Min(.24f, strip.Length);
+                float reach = Mathf.InverseLerp(.12f, 1f, t);
+                guides[i] = strip.Direction * (Mathf.Min(.32f, strip.Length) * (.31f+.69f*free) * reach * reach);
                 float bend = Mathf.SmoothStep(0, 1, (t-.12f)/.88f);
                 float tip = Mathf.SmoothStep(0, 1, (t-.66f)/.34f);
                 float arch = Mathf.Sin((t-.12f) * (Mathf.PI/.88f));
@@ -126,8 +139,9 @@ namespace CharacterStudio
             }
             mesh.vertices = vertices;
             mesh.SetUVs(5, weights);
+            mesh.SetUVs(6, guides);
             var bounds = skin.localBounds;
-            bounds.Expand(.09f);
+            bounds.Expand(.38f);
             skin.localBounds = bounds;
         }
     }

@@ -75,6 +75,9 @@ namespace CharacterStudio
             target.CopyTone(source, color);
             if (slot == "hairStyle")
             {
+                foreach (var t in source.All)
+                    if (t.Group == StudioSettings.Haircut && target.Has(t.Id))
+                        target.Control(t.Id).Value = t.Draft.Value;
                 target.CopyTone(source, ToneChannel.Roots);
                 target.CopyTone(source, ToneChannel.Tips);
             }

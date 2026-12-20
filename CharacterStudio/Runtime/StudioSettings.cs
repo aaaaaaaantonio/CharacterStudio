@@ -17,7 +17,7 @@ namespace CharacterStudio
             profile.EndEdit();
         }
 
-        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21;
+        public const int Frame = 16, Build = 17, Limbs = 18, Movement = 20, Age = 21, Haircut = 22;
 
         public static void Attach(FaceProfile profile) => Attach(profile, null);
 
@@ -51,6 +51,10 @@ namespace CharacterStudio
             Define(Iris, "irisRing", "Ободок радужки");
             Define(Iris, "irisFibre", "Рисунок радужки");
             Define(Iris, "catchLight", "Блик");
+            Define(Haircut, "hairLength", "Общая длина");
+            Define(Haircut, "frontLength", "Длина спереди");
+            Define(Haircut, "sideLength", "Длина по бокам");
+            Define(Haircut, "backLength", "Длина сзади");
             Define(Hair, "roots", "Затемнение корней");
             Define(Hair, "tips", "Светлота кончиков");
             Define(Hair, "hairShine", "Блеск волос");

@@ -12,6 +12,10 @@ Shader "Hidden/CharacterStudio/Strands"
         [HideInInspector] _HairPivot("Head", Vector) = (0,0,0,0)
         [HideInInspector] _HairTravel("Translation", Vector) = (0,0,0,0)
         [HideInInspector] _HairTurn("Angular displacement", Vector) = (0,0,0,0)
+        [HideInInspector] _HairWind("Wind", Vector) = (0,0,0,0)
+        [HideInInspector] _HairLengths("Lengths", Vector) = (0,0,0,0)
+        [HideInInspector] _HairContact("Body envelope", 2D) = "black" {}
+        [HideInInspector] _ContactScale("Inverse span", Float) = 0
         [HideInInspector] _Layout("Strand coordinates", Float) = 0
         [HideInInspector] _Facial("Facial hair", Float) = 0
         [HideInInspector] _Fringe("Soft edges", Float) = 0
@@ -30,15 +34,19 @@ Shader "Hidden/CharacterStudio/Strands"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_HairContact);
+            SAMPLER(sampler_HairContact);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _HairPivot, _HairTravel, _HairTurn;
-                float _Shaped;
+                float4 _HairWind, _HairLengths;
+                float4x4 _HairBasis, _HairFrame;
+                float _Shaped, _ContactScale;
                 float4 _BaseColor, _RootColor, _Tip_Color;
                 float _SpecularMultiplier, _Smoothness, _Fringe, _Layout, _Facial;
             CBUFFER_END
 
-            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; float2 groom : TEXCOORD5; };
+            struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; float3 normal : NORMAL; float4 tangent : TANGENT; float4 card : TEXCOORD4; float4 groom : TEXCOORD5; float3 guide : TEXCOORD6; };
             struct Output
             {
                 float4 position : SV_POSITION;
@@ -51,6 +59,23 @@ Shader "Hidden/CharacterStudio/Strands"
                 float contact : TEXCOORD6;
             };
 
+            float3 ResolveContact(float3 world, float side)
+            {
+                float3 p = mul(_HairFrame, float4(world,1)).xyz;
+                float2 uv = p.xy * _ContactScale + .5;
+                if (any(uv <= 0) || any(uv >= 1)) return world;
+                float2 ends = SAMPLE_TEXTURE2D_LOD(_HairContact,sampler_HairContact,uv,0).rg;
+                float depth = side > 0 ? ends.x : ends.y;
+                float gap = depth + .007 + .13 * max(0,side*p.z) - side*p.z;
+                // Сглаженный контакт около границы, плавный подъём на выступах.
+                if (gap <= -.012) return world;
+                float push = gap >= .012 ? gap : (gap+.012)*(gap+.012)/.048;
+                // За верхней границей плеча проекция не должна тянуть чёлку назад.
+                push *= smoothstep(-.044,.076,_HairPivot.y-world.y);
+                float3 delta = float3(0, .15*push, side*push);
+                return world + mul(delta,(float3x3)_HairFrame);
+            }
+
             Output Vert(Input v)
             {
                 Output o;
@@ -58,21 +83,31 @@ Shader "Hidden/CharacterStudio/Strands"
                 o.normal = TransformObjectToWorldNormal(v.normal);
                 // Выносим только полупрозрачную кромку. У основания нет отрыва от головы.
                 o.card = _Layout > .5 && v.card.w > 0 ? v.card : float4(v.uv.x,1-v.uv.y,.5,1);
-                float2 groom = _Shaped > .5 ? v.groom : 0;
+                float4 groom = _Shaped > .5 ? v.groom : 0;
                 o.contact = groom.y;
                 float3 lever = o.world - _HairPivot.xyz;
                 float3 radial = SafeNormalize(float3(lever.x, 0, lever.z));
-                float3 sway = (_HairTravel.xyz + cross(_HairTurn.xyz, lever)) * groom.x;
+                float trim = lerp(_HairLengths.z, groom.z > 0 ? _HairLengths.y : _HairLengths.w, abs(groom.z));
+                float amount = _HairLengths.x*.34 + trim*.21;
+                float3 extension = mul((float3x3)_HairBasis, v.guide) * amount;
+                float3 sway = (_HairTravel.xyz + cross(_HairTurn.xyz, lever)) * groom.x * (1+amount);
+                float phase = _HairWind.w - o.card.y*1.7 + o.card.z*.65;
+                float gust = .81 + .19*sin(phase) + .08*sin(phase*3 + o.card.z*7);
+                float3 wind = _HairWind.xyz * (.088 * gust * groom.x * (1+amount));
+                wind.y += length(wind)*(.22+.13*sin(phase*2+o.card.z));
+                sway = sway * min(1, .035 / max(.0001, length(sway))) + wind + extension;
                 // Ограничиваем движение внутрь головы и шеи. Скольжение по касательной остаётся свободным.
                 float clearance = max(0, length(lever.xz) - lerp(.063, .113, smoothstep(-.075,.03,lever.y)));
                 sway -= min(0, dot(sway, radial) + clearance) * radial;
-                sway *= min(1, .035 / max(.0001, length(sway)));
                 o.world += sway;
                 float loose = o.card.y * (.5+.5*sin(o.card.x*3.1+o.card.z*102+o.card.y*4));
                 float3 lateral = TransformObjectToWorldDir(v.tangent.xyz);
                 o.world += _Fringe * smoothstep(0,.14,o.card.y) * (o.normal * (.00032 + .0021 * loose) +
                     lateral * (.00165 * o.card.y * sin(o.card.z*57 + o.card.y*6)));
+                if (_ContactScale > 0 && abs(groom.w) > .5 && o.card.y > .12)
+                    o.world = ResolveContact(o.world, groom.w);
                 o.position = TransformWorldToHClip(o.world);
+                sway = o.world - _HairPivot.xyz - lever - extension;
                 float3 flow = GetVertexNormalInputs(v.normal, v.tangent).bitangentWS;
                 o.strand = SafeNormalize(flow - 7*sway);
                 o.normal = SafeNormalize(o.normal + flow * dot(o.normal, 7*sway));
@@ -209,6 +244,7 @@ Shader "Hidden/CharacterStudio/Strands"
             ZWrite On
             ColorMask 0
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Shadow
             half4 Shadow(Output i) : SV_Target

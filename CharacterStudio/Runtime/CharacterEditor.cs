@@ -101,7 +101,7 @@ namespace CharacterStudio
             set { if (float.IsFinite(value)) _zoom = Mathf.Clamp(value, 1, PortraitFraming.MaxZoom); }
         }
 
-        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing && !FullFigure
+        public int FeatureAt(Vector2 screen) => Editing && Conversation == null && !Comparing && !FullFigure && !HairView
             ? PortraitFraming.Hit(Avatar, portraitCamera, screen) : -1;
 
         public bool PickFeature(Vector2 screen, bool focus)
@@ -330,8 +330,8 @@ namespace CharacterStudio
             PlaceParticipant(SecondActor, stage + Vector3.right * .355f, Quaternion.Euler(0, -115, 0));
             player.Animate(FirstActor, SecondActor, dt, ConversationSampleTime);
             float step = player.Paused || player.Frame.Finished ? 0 : dt;
-            FirstActor.Palette.AnimateHair(FirstActor.Head, step, HairPhysics);
-            SecondActor.Palette.AnimateHair(SecondActor.Head, step, HairPhysics);
+            FirstActor.Palette.AnimateHair(FirstActor.Head, step, HairPhysics, Airflow(FirstActor.Root));
+            SecondActor.Palette.AnimateHair(SecondActor.Head, step, HairPhysics, Airflow(FirstActor.Root));
             var center = (FirstActor.Rig.EyeCenter + SecondActor.Rig.EyeCenter) * .5f;
             _light.transform.position = center + new Vector3(0, .3f, -1.02f);
             float distance = Mathf.Max(.885f, 1.43f / portraitCamera.aspect);
@@ -379,8 +379,8 @@ namespace CharacterStudio
             switch (key)
             {
                 case KeyCode.T when CanConverse && !Comparing: StartConversation(); return true;
-                case KeyCode.Q: Yaw = Mathf.Max(-105, Yaw - 12); break;
-                case KeyCode.E: Yaw = Mathf.Min(105, Yaw + 12); break;
+                case KeyCode.Q: Yaw = Orbit(Yaw - 12); break;
+                case KeyCode.E: Yaw = Orbit(Yaw + 12); break;
                 case KeyCode.Space: Smiling = !Smiling; break;
                 case KeyCode.M: Live = !Live; break;
                 case KeyCode.P: OpenCheck(); Face.EndEdit(); return true;
@@ -505,11 +505,12 @@ namespace CharacterStudio
             if (Comparing) _turnTime = -1;
             if (Editing && CheckOpen) CheckPose(dt);
             else Avatar.Rig.Apply(CurrentMotion, Expression * Avatar.Expressiveness, CurrentEmotion, CurrentMouth);
-            bool simulate = HairPhysics && !_resetHair && !Comparing && !(Editing && CheckOpen && !PreviewPlaying);
-            float hairStep = (!Editing && IdlePaused || Editing && FullFigure && WalkPaused) ? 0 : dt;
-            Avatar.Palette.AnimateHair(Avatar.Head, hairStep, simulate);
+            bool simulate = HairPhysics && !_resetHair && !Comparing;
+            bool paused = Editing ? FullFigure && WalkPaused || CheckOpen && !PreviewPlaying : IdlePaused;
+            float hairStep = paused ? 0 : dt;
+            Avatar.Palette.AnimateHair(Avatar.Head, hairStep, simulate, Airflow(Avatar.Root));
             _resetHair = false;
-            if (PairActive) Partner.Palette.AnimateHair(Partner.Head, hairStep, simulate);
+            if (PairActive) Partner.Palette.AnimateHair(Partner.Head, hairStep, simulate, Airflow(Avatar.Root));
             if (Editing)
             {
                 var pose = Avatar.Root.rotation;
@@ -520,11 +521,17 @@ namespace CharacterStudio
                 _fill.transform.position = head + pose * new Vector3(-.57f, .17f, .81f);
                 _rim.transform.position = head + pose * new Vector3(-.6f, .52f, -.47f);
                 var camera = portraitCamera;
+                if (!HairView && Mathf.Abs(Yaw) > 105) Yaw = 0;
                 var rotation = Quaternion.Euler(1.5f, Yaw - 35, 0);
                 float behindPanel = HidePanel ? 0 : FacePanel.Width * FacePanel.Scale / Mathf.Max(1, Screen.width);
                 if (PairActive) { FramePair(behindPanel); return; }
                 float size = .215f * Mathf.Max(1, .9f / (camera.aspect * (1 - behindPanel))) / Zoom;
                 var target = PortraitFraming.Center(Avatar, LockedGroup ?? Group, Zoom, rotation);
+                if (HairView)
+                {
+                    size *= 1.55f;
+                    target = head + Vector3.down * .088f;
+                }
                 if (FullFigure) FrameBody(ref target, ref size);
                 target += rotation * Vector3.right * (behindPanel * camera.aspect * size);
                 camera.transform.SetPositionAndRotation(target - rotation * Vector3.forward * 14, rotation);

@@ -24,4 +24,8 @@ if (![CharacterStudio.Outfit]::Transfer($a,$b,'top') -or $b.Rgb('Top') -ne 0x1C7
 if (!$b.Undo() -or $b.Rgb('Top') -ne -1) {throw 'copy undo'}
 ($doc.shape|Where-Object id -eq 'top').value=.019
 if ($doc.Apply($b,'basis')) {throw 'invalid index accepted'}
-'STUDIO_OUTFIT_OK wardrobe transfer exclusion history file'
+$a.Control('frontLength').Value=.72
+$a.Control('backLength').Value=.99
+if (![CharacterStudio.Outfit]::Transfer($a,$b,'hairStyle') -or $b.Read('frontLength') -ne [single]0.72 -or
+    $b.Read('backLength') -ne [single]0.99 -or !$b.Undo() -or $b.Read('backLength') -ne .5) {throw 'copy cut and undo'}
+'STUDIO_OUTFIT_OK lengths wardrobe transfer exclusion history file'

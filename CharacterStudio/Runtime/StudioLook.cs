@@ -35,7 +35,7 @@ namespace CharacterStudio
             }
             var result = new StudioLook
             {
-                version = 2, title = title.Trim(), model = model,
+                version = profile.Has("hairLength") ? 3 : 2, title = title.Trim(), model = model,
                 skin = Code(ToneChannel.Skin, Skin), hair = Code(ToneChannel.Hair, Hair), eyes = Code(ToneChannel.Eyes, Eyes),
                 rightEye = Code(ToneChannel.RightEye), lips = Code(ToneChannel.Lips), shadow = Code(ToneChannel.Shadow),
                 blush = Code(ToneChannel.Blush), roots = Code(ToneChannel.Roots), tips = Code(ToneChannel.Tips),
@@ -52,14 +52,17 @@ namespace CharacterStudio
             return result;
         }
 
-        public bool ValidHeader => (version == 1 || version == 2) && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
+        public bool ValidHeader => (version >= 1 && version <= 3) && !string.IsNullOrWhiteSpace(model) && model.Length <= 128 &&
             !string.IsNullOrWhiteSpace(title) && title.Length <= 32 && !Array.Exists(title.ToCharArray(), char.IsControl) &&
             shape != null && shape.Length <= 256 && thumbnail != null && thumbnail.Length <= 65536;
 
         public bool Apply(FaceProfile profile, string expected, int group = -1)
         {
             var expectedFields = version == 1 ? profile.Traits : profile.All;
-            if (!ValidHeader || model != expected || group < -1 || group > 64 || shape.Length != expectedFields.Count)
+            bool haircut = profile.Has("hairLength");
+            bool migrate = version == 2 && haircut;
+            if (version == 3 && !haircut) return false;
+            if (!ValidHeader || model != expected || group < -1 || group > 64 || shape.Length != expectedFields.Count - (migrate ? 4 : 0))
                 return false;
             var values = new Dictionary<string, float>(StringComparer.Ordinal);
             foreach (var field in shape)
@@ -67,11 +70,15 @@ namespace CharacterStudio
                 if (field == null || string.IsNullOrEmpty(field.id) || !float.IsFinite(field.value) ||
                     !values.TryAdd(field.id, field.value)) return false;
             }
+            // Добавляем только поля, отсутствовавшие в v2. Любая подмена старого поля отклоняется.
+            if (migrate)
+                foreach (string key in new[] { "hairLength", "frontLength", "sideLength", "backLength" })
+                    if (!values.TryAdd(key, profile.Control(key).Original)) return false;
             foreach (var trait in expectedFields)
                 if (!values.TryGetValue(trait.Id, out float value) || value < trait.Draft.Min || value > trait.Draft.Max ||
                     trait.Draft.Steps > 0 && value * trait.Draft.Steps % 1 != 0)
                     return false;
-            if (version == 2 && profile.CombinationAllowed != null && !profile.CombinationAllowed(values)) return false;
+            if (version >= 2 && profile.CombinationAllowed != null && !profile.CombinationAllowed(values)) return false;
             int Decode(string? code, string[]? ids = null)
             {
                 if (code != null && code.Length == 7 && code[0] == '#' &&

@@ -16,12 +16,22 @@ namespace CharacterStudio
         private readonly List<Material> _scalp = new();
         private readonly HairDynamics _motion = new();
         private Material? _lashes;
+        private HairContacts? _contacts;
+        private Vector4 _lengths;
 
-        public void Animate(Transform head, float dt, bool enabled)
+        public void SetLength(FaceProfile profile, bool original)
+        {
+            if (!profile.Has("hairLength")) return;
+            float Read(string id) => profile.Read(id, original) * 2 - 1;
+            _lengths = new Vector4(Read("hairLength"), Read("frontLength"), Read("sideLength"), Read("backLength"));
+        }
+
+        public void Animate(Transform head, float dt, bool enabled, Vector3 wind)
         {
             if (_scalp.Count == 0) return;
-            _motion.Advance(head, dt, enabled);
-            foreach (var m in _scalp) _motion.Apply(m);
+            _contacts?.Update(_scalp);
+            _motion.Advance(head, dt, enabled, wind);
+            foreach (var m in _scalp) _motion.Apply(m, _lengths);
         }
 
         public bool IsBrow(Renderer renderer, int slot) => _brows.Contains((renderer, slot));
@@ -33,7 +43,7 @@ namespace CharacterStudio
 
         private enum Part : byte { Hair, Beard, Brow, Lash }
 
-        public void Bind(SkinnedMeshRenderer skin, UMA.CharacterSystem.DynamicCharacterAvatar avatar, Transform head, bool ownedMesh)
+        public void Bind(SkinnedMeshRenderer skin, UMA.CharacterSystem.DynamicCharacterAvatar avatar, Dictionary<string, Transform> bones, FabricDye? dye)
         {
             var shader = Shader.Find("Hidden/CharacterStudio/Strands");
             if (shader == null || !shader.isSupported) return;
@@ -42,21 +52,28 @@ namespace CharacterStudio
             if (mesh == null || !mesh.isReadable || !mesh.HasVertexAttribute(VertexAttribute.TexCoord0)) return;
             var materials = skin.sharedMaterials;
             // После уточнения исходные вершины остаются на своих местах.
+            var head = bones["Head"];
+            var body = dye == null ? System.Array.Empty<bool>() : new bool[mesh.vertexCount];
             var parts = new Part[mesh.vertexCount];
             foreach (var slot in avatar.umaRecipe.GetAllSlots())
             {
                 if (slot?.asset?.meshData == null) continue;
                 string id = slot.slotName;
+                int start = Mathf.Max(0, slot.vertexOffset);
+                int end = Mathf.Min(parts.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
+                if (dye != null && start < end &&
+                    (id.StartsWith("UMA30_Body_UDIM1002") || id.StartsWith("UMA30_Body_UDIM1005")))
+                    System.Array.Fill(body, true, start, end-start);
                 Part kind = id == "UMA30_Eyelashes" ? Part.Lash :
                     id.StartsWith("Beard_") ? Part.Beard :
                     id == "UMA30_Eyebrows" || id.StartsWith("Eyebrows_") ? Part.Brow : Part.Hair;
                 if (kind == Part.Hair) continue;
-                int end = Mathf.Min(parts.Length, slot.vertexOffset + slot.asset.meshData.vertexCount);
-                for (int v = Mathf.Max(0, slot.vertexOffset); v < end; v++) parts[v] = kind;
+                for (int v = start; v < end; v++) parts[v] = kind;
             }
             var strips = new List<int>();
-            bool layout = ownedMesh && !mesh.HasVertexAttribute(VertexAttribute.TexCoord4);
+            bool layout = dye != null && !mesh.HasVertexAttribute(VertexAttribute.TexCoord4);
             bool shape = layout && !mesh.HasVertexAttribute(VertexAttribute.TexCoord5) &&
+                !mesh.HasVertexAttribute(VertexAttribute.TexCoord6) &&
                 mesh.HasVertexAttribute(VertexAttribute.Normal) && mesh.HasVertexAttribute(VertexAttribute.Tangent);
             bool changed = false;
             for (int i = 0; i < materials.Length; i++)
@@ -132,7 +149,12 @@ namespace CharacterStudio
                     coords[i] = new Vector4(c.Across, c.Along, c.Seed, c.Width);
                 }
                 mesh.SetUVs(4, coords);
-                if (shape) HairGeometry.Shape(skin, avatar.transform, head, islands);
+                if (shape)
+                {
+                    HairGeometry.Shape(skin, avatar.transform, head, islands);
+                    if (bones.TryGetValue("LeftArm", out var left) && bones.TryGetValue("RightArm", out var right))
+                        _contacts = new HairContacts(skin, avatar.transform, left, right, body, dye!);
+                }
             }
             if (changed) skin.sharedMaterials = materials;
         }
@@ -186,6 +208,8 @@ namespace CharacterStudio
             _owned.Clear();
             _brows.Clear();
             _scalp.Clear();
+            _contacts?.Release();
+            _contacts = null;
         }
     }
 }

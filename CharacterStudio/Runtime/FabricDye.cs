@@ -11,6 +11,7 @@ namespace CharacterStudio
         private readonly SkinnedMeshRenderer _renderer;
         private readonly List<(int slot, ToneChannel channel, Material source)> _slots = new();
         private readonly Dictionary<ToneChannel, Material> _paint = new();
+        public bool IsTop(int index) => _slots.Exists(item => item.slot == index && item.channel == ToneChannel.Top);
         private readonly Transform _hand, _elbow;
         private GameObject? _band;
         private Mesh? _ring;

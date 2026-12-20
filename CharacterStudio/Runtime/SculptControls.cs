@@ -54,16 +54,22 @@ namespace CharacterStudio
                 }
                 return true;
             }
-            if (viewer.Comparing || viewer.ClothesOpen || viewer.CheckOpen || viewer.OptionsOpen || viewer.LibraryOpen || viewer.DialoguePanel || e.type != EventType.KeyDown ||
+            if (viewer.Comparing || viewer.ClothesOpen && (!viewer.HairView || viewer.Fitting) || viewer.CheckOpen || viewer.OptionsOpen || viewer.LibraryOpen || viewer.DialoguePanel || e.type != EventType.KeyDown ||
                 e.control || e.command || GUIUtility.hotControl != 0) return false;
             var key = e.keyCode;
             bool confirm = key == KeyCode.Return || key == KeyCode.KeypadEnter;
             if (_entry == null && !confirm && key != KeyCode.LeftArrow && key != KeyCode.RightArrow &&
                 key != KeyCode.UpArrow && key != KeyCode.DownArrow) return false;
+            if (viewer.HairView)
+            {
+                if (_entry == null && (key == KeyCode.UpArrow || key == KeyCode.DownArrow))
+                    _zone = Mathf.Clamp(_zone + (key == KeyCode.UpArrow ? -1 : 1), 0, Zones.Length-1);
+                _selected = LengthIds[_zone];
+            }
             FaceProfile.Trait? active = null, previous = null, next = null, first = null;
             foreach (var t in viewer.Face.All)
             {
-                if (t.Group != viewer.ActiveGroup) continue;
+                if (viewer.HairView ? t.Id != LengthIds[_zone] : t.Group != viewer.ActiveGroup) continue;
                 first ??= t;
                 if (active != null) { next = t; break; }
                 if (_selected == null || t.Id == _selected) active = t;

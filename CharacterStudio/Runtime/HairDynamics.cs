@@ -17,11 +17,12 @@ namespace CharacterStudio
         }
 
         private readonly Spring _move = new(), _turn = new();
-        private Vector3 _position, _lag, _rotationLag;
+        private Vector3 _position, _lag, _rotationLag, _wind;
+        private float _phase;
         private Quaternion _rotation;
         private int _lastFrame = -2;
 
-        public void Advance(Transform head, float dt, bool enabled)
+        public void Advance(Transform head, float dt, bool enabled, Vector3 wind)
         {
             var position = head.position;
             var rotation = head.rotation;
@@ -32,10 +33,14 @@ namespace CharacterStudio
             {
                 _move.Reset();
                 _turn.Reset();
-                _lag = _rotationLag = Vector3.zero;
+                _lag = _rotationLag = _wind = Vector3.zero;
+                _phase = 0;
             }
             else if (dt > 0)
             {
+                _wind = Vector3.Lerp(_wind, wind, 1 - Mathf.Exp(-5.4f * dt));
+                if (_wind.sqrMagnitude < 1e-8f && wind == Vector3.zero) _wind = Vector3.zero;
+                _phase = Mathf.Repeat(_phase + dt * (1.7f + 2.4f*_wind.magnitude), Mathf.PI*2);
                 _lag = _move.Step(travel, dt, .023f);
                 // Малые углы в мировой системе. q и -q задают один и тот же поворот.
                 Vector3 radians = new Vector3(delta.x, delta.y, delta.z) * (delta.w < 0 ? -2 : 2);
@@ -50,11 +55,18 @@ namespace CharacterStudio
         private static readonly int Travel = Shader.PropertyToID("_HairTravel");
         private static readonly int Turn = Shader.PropertyToID("_HairTurn");
 
-        public void Apply(Material layer)
+        private static readonly int Air = Shader.PropertyToID("_HairWind");
+        private static readonly int Lengths = Shader.PropertyToID("_HairLengths");
+        private static readonly int Basis = Shader.PropertyToID("_HairBasis");
+
+        public void Apply(Material layer, Vector4 lengths)
         {
             layer.SetVector(Pivot, _position);
             layer.SetVector(Travel, _lag);
             layer.SetVector(Turn, _rotationLag);
+            layer.SetVector(Air, new Vector4(_wind.x, _wind.y, _wind.z, _phase));
+            layer.SetVector(Lengths, lengths);
+            layer.SetMatrix(Basis, Matrix4x4.Rotate(_rotation));
         }
     }
 }

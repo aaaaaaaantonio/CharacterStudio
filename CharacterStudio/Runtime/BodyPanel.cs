@@ -24,6 +24,25 @@ namespace CharacterStudio
         public bool WalkPaused { get; set; }
 
         public bool HairPhysics { get; set; } = true;
+        public bool HairToolsOpen { get; set; }
+        internal bool HairView => ClothesOpen && StyleCloseup && HairToolsOpen;
+        internal float Orbit(float angle) => HairView ? Mathf.DeltaAngle(0, angle) : Mathf.Clamp(angle,-105,105);
+        private float _windStrength, _windDirection = 90;
+        public float WindStrength
+        {
+            get => _windStrength;
+            set { if (float.IsFinite(value)) _windStrength = Mathf.Clamp01(value); }
+        }
+        public float WindDirection
+        {
+            get => _windDirection;
+            set { if (float.IsFinite(value)) _windDirection = Mathf.Clamp(value, -180, 180); }
+        }
+
+        // Азимут относительно первого персонажа. Второй участник получает тот же мировой вектор.
+        private Vector3 Airflow(Transform root) =>
+            root.TransformDirection(Quaternion.Euler(0, WindDirection, 0) * Vector3.forward) * WindStrength;
+
         public bool TurningHead => _turnTime >= 0;
         private float _turnTime = -1;
         private FaceMotion _turnStart;
@@ -157,6 +176,47 @@ namespace CharacterStudio
         private static readonly string[] PieceIds = { "top", "bottom", "shoes", "wrist" };
         private static readonly string[] Bands = { "Без браслета", "Узкий", "Широкий" };
 
+        private static readonly string[] Zones = { "Все", "Чёлка", "Бока", "Затылок" };
+        private static readonly string[] LengthIds = { "hairLength", "frontLength", "sideLength", "backLength" };
+        private int _zone;
+
+        private void HairTools(CharacterEditor v, float x, float y)
+        {
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && !v.Comparing && !v.Fitting;
+            for (int i = 0; i < Zones.Length; i++)
+            {
+                if (Button(new Rect(x+86*i,y+150,80,34), Zones[i], _zone == i ? Gold : Stone, Ink))
+                {
+                    _zone = i;
+                    _entry = null;
+                    _selected = LengthIds[i];
+                }
+            }
+            foreach (var t in v.Face.All)
+                if (t.Id == LengthIds[_zone]) Slider(v.Face, t, x, y+198, v.Comparing);
+
+            float WindSlider(string title, float top, float ratio)
+            {
+                if (Drag(new Rect(x, top+23,338,28), out var p))
+                    ratio = Mathf.InverseLerp(x+9, x+329, p.x);
+                Text(new Rect(x,top,338,24),title,_label,GUI.enabled ? Ink : Muted);
+                Fill(new Rect(x+9,top+36,320,4), Line, 2);
+                Fill(new Rect(x+9,top+36,320*ratio,4), GUI.enabled ? Pine : Muted, 2);
+                Fill(new Rect(x+320*ratio,top+29,18,18),GUI.enabled ? Pine : Muted,9);
+                Fill(new Rect(x+5+320*ratio,top+34,8,8),Paper,4);
+                return ratio;
+            }
+
+            GUI.enabled &= v.HairPhysics;
+            if (Button(new Rect(x+245,y+260,93,26), "Штиль", Stone, Ink)) v.WindStrength = 0;
+            v.WindStrength = WindSlider($"Ветер   {Mathf.RoundToInt(v.WindStrength*100)} %", y+261, v.WindStrength);
+            float a = v.WindDirection;
+            string to = Mathf.Abs(a) < 45 ? "вперёд" : Mathf.Abs(a) > 135 ? "назад" : a > 0 ? "вправо" : "влево";
+            v.WindDirection = Mathf.Lerp(-180,180,WindSlider($"Куда дует   {to}   {a:+0;-0;0}°", y+323, (a+180)/360));
+            GUI.enabled = enabled;
+        }
+
         private void Clothes(CharacterEditor v, float x, float y)
         {
             for (int i = 0; i < Filters.Length; i++)
@@ -165,6 +225,7 @@ namespace CharacterStudio
                 if (Button(new Rect(x + 115*i, y+96,108,35), Filters[i], on ? Pine : Stone, on ? Paper : Ink))
                 {
                     v.StyleTab = i;
+                    v.HairToolsOpen = false;
                     v.Zoom = 1;
                 }
             }
@@ -184,9 +245,13 @@ namespace CharacterStudio
             }
             if (v.StyleTab == 2)
             {
-                Row("hairStyle", "ПРИЧЁСКА", 5, 151);
-                if (face.Has("beard")) Row("beard", "БОРОДА", 4, 277);
-                else Text(new Rect(x,y+301,338,34), "Борода доступна на четвёртой основе", _hint, Muted);
+                if (v.HairToolsOpen) HairTools(v, x, y);
+                else
+                {
+                    Row("hairStyle", "ПРИЧЁСКА", 5, 151);
+                    if (face.Has("beard")) Row("beard", "БОРОДА", 4, 277);
+                    else Text(new Rect(x,y+301,338,34), "Борода доступна на четвёртой основе", _hint, Muted);
+                }
                 bool interactive = GUI.enabled;
                 GUI.enabled = interactive && !v.Comparing && !v.Fitting;
                 if (Button(new Rect(x,y+395,163,38), v.TurningHead ? "Повторить" : "Поворот головы", Stone, Ink))
@@ -238,7 +303,15 @@ namespace CharacterStudio
                     Text(new Rect(x,y+396,338,26), "Скопируйте вещь и смените комплект", _hint, Muted);
                 }
             }
-            if (Button(new Rect(x,y+445,338,41), v.StyleTab == 2 ? "Цвет волос" : "Цвет одежды", Pine, Paper))
+            if (v.StyleTab == 2 && Button(new Rect(x,y+445,163,41),
+                v.HairToolsOpen ? "К причёскам" : "Длина и ветер", Pine, Paper))
+            {
+                v.HairToolsOpen = !v.HairToolsOpen;
+                _selected = v.HairToolsOpen ? LengthIds[_zone] : null;
+                _entry = null;
+            }
+            var colorButton = v.StyleTab == 2 ? new Rect(x+173,y+445,165,41) : new Rect(x,y+445,338,41);
+            if (Button(colorButton, v.StyleTab == 2 ? "Цвет волос" : "Цвет одежды", Pine, Paper))
             {
                 v.ClothesOpen = false;
                 v.Group = PortraitFraming.Colors;
